@@ -188,7 +188,8 @@ export function renderComparison(oni, weekly, currentY0, events) {
       emphasis: { focus: 'series' },
       z: y === currentY0 ? 10 : 2,
       data: oniByEvent(oni, y),
-      endLabel: { show: true, color: color(y), fontWeight: 700, fontSize: 11.5, formatter: (p) => eventLabel(y) },
+      endLabel: { show: true, color: color(y), fontWeight: 700, fontSize: 11.5, formatter: () => eventLabel(y) },
+      labelLayout: { moveOverlap: 'shiftY' }, // eventos que terminam no mesmo valor não sobrepõem os rótulos
       markArea: y === currentY0 ? intensityBands() : undefined,
     })),
   });
@@ -226,6 +227,7 @@ export function renderComparison(oni, weekly, currentY0, events) {
         .filter((w) => w.d >= `${y}-01-01` && w.d <= `${y + 1}-06-30`)
         .map((w) => [Math.round((Date.parse(w.d) - Date.UTC(y, 0, 1)) / DAY), w.n34]),
       endLabel: { show: true, color: color(y), fontWeight: 700, fontSize: 11.5, formatter: () => eventLabel(y) },
+      labelLayout: { moveOverlap: 'shiftY' },
       markLine: y === currentY0 ? { silent: true, symbol: 'none', lineStyle: { color: '#7d8598', type: 'dashed' }, label: { color: '#7d8598', formatter: 'limiar' }, data: [{ yAxis: 0.5 }] } : undefined,
     })),
   });
