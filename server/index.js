@@ -1,0 +1,103 @@
+// Evolution El Niño no BR — servidor HTTP (API + site estático), sem dependências externas.
+import http from 'node:http';
+import { createReadStream } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { JOBS, runAll, startScheduler, status } from './scheduler.js';
+import { DATA_DIR, FRAMES_DIR, ROOT, ensureDirs, listFrames, log, readJSON } from './util.js';
+
+const PORT = Number(process.env.PORT) || 5173;
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+function send(req, res, code, body, type = 'application/json; charset=utf-8', maxAge = 300) {
+  const headers = { 'Content-Type': type, 'Cache-Control': `public, max-age=${maxAge}` };
+  let buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  if (buf.length > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+    buf = gzipSync(buf);
+    headers['Content-Encoding'] = 'gzip';
+  }
+  res.writeHead(code, headers);
+  res.end(buf);
+}
+
+async function sendDataFile(req, res, file, maxAge) {
+  try {
+    send(req, res, 200, await readFile(path.join(DATA_DIR, file)), MIME['.json'], maxAge);
+  } catch {
+    send(req, res, 503, JSON.stringify({ error: 'Dados ainda sendo coletados. Tente novamente em instantes.', pending: true }), MIME['.json'], 0);
+  }
+}
+
+const API = {
+  '/healthz': (req, res) => send(req, res, 200, JSON.stringify({ ok: true }), MIME['.json'], 0),
+  '/api/status': (req, res) =>
+    send(req, res, 200, JSON.stringify({ now: new Date().toISOString(), jobs: status, schedule: Object.fromEntries(Object.entries(JOBS).map(([k, j]) => [k, j.every])) }), MIME['.json'], 0),
+  '/api/oni': (req, res) => sendDataFile(req, res, 'oni.json', 3600),
+  '/api/weekly': (req, res) => sendDataFile(req, res, 'weekly.json', 3600),
+  '/api/enso-status': (req, res) => sendDataFile(req, res, 'enso-status.json', 3600),
+  '/api/nino-daily': (req, res) => sendDataFile(req, res, 'nino-daily.json', 600),
+  '/api/brazil/geo': (req, res) => sendDataFile(req, res, 'br-states.json', 86400),
+  '/api/brazil/climate': (req, res) => sendDataFile(req, res, 'br-climate.json', 1800),
+  '/api/gibs': (req, res) => sendDataFile(req, res, 'gibs.json', 120),
+  '/api/sst/frames': async (req, res) => {
+    const dates = await listFrames();
+    const index = await readJSON('nino-daily.json', {});
+    send(req, res, 200, JSON.stringify({ dates, prelim: dates.filter((d) => index[d]?.prelim) }), MIME['.json'], 60);
+  },
+};
+
+async function serveStatic(req, res, pathname) {
+  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  const file = path.resolve(PUBLIC_DIR, rel);
+  if (!file.startsWith(PUBLIC_DIR)) return send(req, res, 403, 'Proibido', 'text/plain');
+  try {
+    const info = await stat(file);
+    if (!info.isFile()) throw new Error('not a file');
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    createReadStream(file).pipe(res);
+  } catch {
+    send(req, res, 404, 'Não encontrado', 'text/plain; charset=utf-8', 0);
+  }
+}
+
+const server = http.createServer(async (req, res) => {
+  const { pathname } = new URL(req.url, 'http://localhost');
+  try {
+    if (API[pathname]) return await API[pathname](req, res);
+    const frame = pathname.match(/^\/api\/sst\/frame\/(\d{4}-\d{2}-\d{2})$/);
+    if (frame) {
+      try {
+        return send(req, res, 200, await readFile(path.join(FRAMES_DIR, `${frame[1]}.json`)), MIME['.json'], 86400);
+      } catch {
+        return send(req, res, 404, JSON.stringify({ error: 'Quadro não disponível' }));
+      }
+    }
+    if (pathname.startsWith('/api/')) return send(req, res, 404, JSON.stringify({ error: 'Rota inexistente' }));
+    return await serveStatic(req, res, pathname);
+  } catch (err) {
+    log('http', err);
+    send(req, res, 500, JSON.stringify({ error: 'Erro interno' }));
+  }
+});
+
+await ensureDirs();
+if (process.argv.includes('--update-once')) {
+  await runAll();
+  log('main', 'coleta concluída');
+  process.exit(0);
+} else {
+  server.listen(PORT, () => log('main', `Evolution El Niño no BR em http://localhost:${PORT}`));
+  startScheduler();
+  // a plataforma de hospedagem manda SIGTERM a cada novo deploy
+  process.on('SIGTERM', () => server.close(() => process.exit(0)));
+}

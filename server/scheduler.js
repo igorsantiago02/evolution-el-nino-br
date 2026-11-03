@@ -1,0 +1,224 @@
+// Coleta automática: cada fonte tem seu próprio ciclo, e o estado de cada coleta fica em /api/status.
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import * as cpc from './sources/cpc.js';
+import * as crw from './sources/crw.js';
+import * as br from './sources/brazil.js';
+import { fetchGibsTimes } from './sources/gibs.js';
+import { FRAMES_DIR, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
+
+const HOUR = 3600e3;
+const DAILY_FRAMES = 90;
+
+export const status = {};
+
+async function runJob(name, fn) {
+  const s = (status[name] ??= { ok: null, running: false, lastRun: null, lastSuccess: null, error: null, info: null });
+  if (s.running) return;
+  s.running = true;
+  s.lastRun = new Date().toISOString();
+  const t0 = Date.now();
+  try {
+    s.info = (await fn((info) => (s.info = info))) ?? s.info;
+    s.ok = true;
+    s.error = null;
+    s.lastSuccess = new Date().toISOString();
+    log(name, `ok em ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  } catch (err) {
+    s.ok = false;
+    s.error = String(err.message || err);
+    log(name, 'ERRO:', s.error);
+  } finally {
+    s.running = false;
+    await writeJSON('status.json', status).catch(() => {});
+  }
+}
+
+// ---------- NOAA CPC ----------
+async function jobCpc() {
+  const [oni, weekly, enso] = await Promise.allSettled([cpc.fetchONI(), cpc.fetchWeekly(), cpc.fetchStatus()]);
+  if (oni.status === 'fulfilled') await writeJSON('oni.json', oni.value);
+  if (weekly.status === 'fulfilled') await writeJSON('weekly.json', weekly.value);
+  if (enso.status === 'fulfilled' && enso.value.status) await writeJSON('enso-status.json', { ...enso.value, fetched: new Date().toISOString() });
+  const failed = [oni, weekly, enso].filter((r) => r.status === 'rejected');
+  if (failed.length === 3) throw failed[0].reason;
+  const lastOni = oni.value?.at(-1);
+  return {
+    oni: lastOni ? `${lastOni.s} ${lastOni.y}: ${lastOni.v}` : null,
+    weekly: weekly.value?.at(-1)?.d ?? null,
+    alerta: enso.value?.status ?? null,
+    falhas: failed.map((f) => String(f.reason?.message || f.reason)),
+  };
+}
+
+// ---------- TSM diária (Coral Reef Watch) ----------
+function monthlyDates(fromYm, toYm) {
+  const out = [];
+  let [y, m] = fromYm.split('-').map(Number);
+  const [ty, tm] = toYm.split('-').map(Number);
+  while (y < ty || (y === ty && m <= tm)) {
+    out.push(`${y}-${String(m).padStart(2, '0')}-15`);
+    if (++m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+
+async function jobSst(report) {
+  const latest = await crw.latestDate();
+  const fastLatest = await crw.latestDate(crw.FAST).catch(() => latest);
+  const prelimDates = [];
+  for (let d = addDays(latest, 1); d <= fastLatest; d = addDays(d, 1)) prelimDates.push(d);
+
+  const index = await readJSON('nino-daily.json', {});
+  // preliminares são sempre refeitos: os que o produto oficial já cobre voltam pela fila normal
+  for (const d of Object.keys(index)) {
+    if (!index[d].prelim) continue;
+    delete index[d];
+    await removeFrame(d);
+  }
+
+  const have = new Set(await listFrames());
+  const latestYm = latest.slice(0, 7);
+  const start = new Date(`${latest}T00:00:00Z`);
+  start.setUTCMonth(start.getUTCMonth() - 18);
+
+  const daily = Array.from({ length: DAILY_FRAMES }, (_, i) => addDays(fastLatest, -i)).filter((d) => d <= latest);
+  const recentMonthly = monthlyDates(isoDate(start).slice(0, 7), latestYm).filter((d) => d <= latest);
+  // eventos anteriores para o comparativo do globo
+  const past = [...monthlyDates('2023-01', '2024-06'), ...monthlyDates('2015-01', '2016-06')];
+  const wanted = [...new Set([latest, ...recentMonthly.reverse(), ...daily.slice(1, 15), ...past.slice(0, 18), ...daily.slice(15), ...past.slice(18)])];
+  const missing = wanted.filter((d) => !have.has(d));
+
+  let done = 0;
+  let failed = 0;
+  report({ ultimaData: latest, faltando: missing.length, baixados: 0 });
+  await pool(missing, 3, async (date) => {
+    try {
+      const frame = await crw.fetchFrame(date);
+      await writeJSON(`frames/${frame.date}.json`, crw.encodeFrame(frame));
+      index[frame.date] = crw.regionMeans(frame);
+      done++;
+      if (done % 10 === 0) await writeJSON('nino-daily.json', index);
+    } catch (err) {
+      failed++;
+      log('sst', `falha em ${date}: ${err.message}`);
+    }
+    report({ ultimaData: latest, faltando: missing.length - done - failed, baixados: done, falhas: failed });
+  });
+
+  // índices para quadros que existem em disco mas não estão no índice
+  const readFrame = async (d) => crw.decodeFrame(JSON.parse(await readFile(path.join(FRAMES_DIR, `${d}.json`), 'utf8')));
+  for (const d of await listFrames()) if (!index[d]) index[d] = crw.regionMeans(await readFrame(d));
+
+  // dias ainda não publicados no produto oficial: produto rápido convertido para a base 1991–2020
+  const prelimDone = [];
+  if (prelimDates.length && (await listFrames()).includes(latest)) {
+    try {
+      const offset = crw.climOffset(await crw.fetchFrame(latest, crw.FAST), await readFrame(latest));
+      await pool(prelimDates, 3, async (date) => {
+        const frame = { ...crw.adjustFrame(await crw.fetchFrame(date, crw.FAST), offset), prelim: true, offsetFrom: latest };
+        await writeJSON(`frames/${frame.date}.json`, crw.encodeFrame(frame));
+        index[frame.date] = { ...crw.regionMeans(frame), prelim: true };
+        prelimDone.push(frame.date);
+      });
+    } catch (err) {
+      log('sst', `preliminares indisponíveis: ${err.message}`);
+    }
+  }
+
+  // mantém quadros diários recentes + todo dia 15 (série mensal permanente)
+  const keep = new Set([...wanted, ...prelimDone]);
+  for (const d of await listFrames()) if (!keep.has(d) && !d.endsWith('-15')) await removeFrame(d);
+  await writeJSON('nino-daily.json', index);
+  return {
+    ultimaData: latest,
+    preliminarAte: prelimDone.length ? prelimDone.sort().at(-1) : null,
+    baixados: done,
+    falhas: failed,
+    quadros: (await listFrames()).length,
+  };
+}
+
+// ---------- Brasil (IBGE + NASA POWER) ----------
+async function jobBrazil(report) {
+  let geo = await readJSON('br-states.json');
+  if (!geo || Date.now() - Date.parse(geo.fetched || 0) > 30 * 24 * HOUR) {
+    geo = await br.fetchStatesGeo();
+    for (const f of geo.features) {
+      f.properties.points = br.samplePoints(f.geometry);
+      f.properties.label = br.labelPoint(f.geometry).map((v) => +v.toFixed(3));
+    }
+    geo.fetched = new Date().toISOString();
+    await writeJSON('br-states.json', geo);
+  }
+
+  const points = geo.features.flatMap((f) => f.properties.points.map((p) => ({ uf: f.properties.uf, lon: p[0], lat: p[1], key: `${p[1]},${p[0]}` })));
+  const clim = await readJSON('power-clim.json', {});
+  const needClim = points.filter((p) => !clim[p.key]);
+  report({ etapa: 'normais 1991–2020', pontos: points.length, faltando: needClim.length });
+  await pool(needClim, 3, async (p) => {
+    clim[p.key] = await br.powerClimatology(p.lon, p.lat);
+  });
+  await writeJSON('power-clim.json', clim);
+
+  const end = isoDate(new Date());
+  const start = addDays(end, -125);
+  report({ etapa: 'observações diárias', pontos: points.length });
+  const series = await pool(points, 3, (p) => br.powerDaily(p.lon, p.lat, start, end));
+  const okSeries = series.filter((s) => s && !s.error);
+  if (okSeries.length < points.length * 0.6) throw new Error(`NASA POWER: só ${okSeries.length}/${points.length} pontos responderam`);
+
+  const dates = okSeries[0].dates;
+  const states = {};
+  for (const f of geo.features) {
+    const uf = f.properties.uf;
+    const idx = points.map((p, i) => (p.uf === uf && series[i] && !series[i].error && clim[p.key] ? i : -1)).filter((i) => i >= 0);
+    const mean = (vals) => {
+      const v = vals.filter((x) => x != null);
+      return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100) / 100 : null;
+    };
+    states[uf] = {
+      p: dates.map((_, k) => mean(idx.map((i) => series[i].p[k]))),
+      t: dates.map((_, k) => mean(idx.map((i) => series[i].t[k]))),
+      pn: dates.map((d) => mean(idx.map((i) => br.dailyNormal(clim[points[i].key].p, d)))),
+      tn: dates.map((d) => mean(idx.map((i) => br.dailyNormal(clim[points[i].key].t, d)))),
+      n: idx.length,
+    };
+  }
+  // remove dias finais ainda sem dados (latência do MERRA-2)
+  let last = dates.length - 1;
+  while (last > 0 && Object.values(states).every((s) => s.p[last] == null)) last--;
+  for (const s of Object.values(states)) for (const k of ['p', 't', 'pn', 'tn']) s[k] = s[k].slice(0, last + 1);
+  await writeJSON('br-climate.json', { updated: new Date().toISOString(), dates: dates.slice(0, last + 1), states });
+  return { ultimoDia: dates[last], pontos: okSeries.length };
+}
+
+// ---------- NASA GIBS ----------
+async function jobGibs() {
+  const times = await fetchGibsTimes();
+  await writeJSON('gibs.json', { ...times, fetched: new Date().toISOString() });
+  return { geocolor: times.layers.geocolor.latest };
+}
+
+export const JOBS = {
+  cpc: { fn: jobCpc, every: 6 * HOUR, label: 'NOAA CPC — ONI, índices semanais e alerta ENSO' },
+  sst: { fn: jobSst, every: 3 * HOUR, label: 'NOAA Coral Reef Watch — TSM diária global' },
+  brazil: { fn: jobBrazil, every: 12 * HOUR, label: 'NASA POWER + IBGE — chuva e temperatura por estado' },
+  gibs: { fn: jobGibs, every: 0.25 * HOUR, label: 'NASA GIBS — imagens de satélite' },
+};
+
+export async function runAll() {
+  await Promise.all(Object.entries(JOBS).map(([name, j]) => runJob(name, j.fn)));
+}
+
+export async function startScheduler() {
+  Object.assign(status, await readJSON('status.json', {}));
+  for (const s of Object.values(status)) s.running = false;
+  for (const [name, job] of Object.entries(JOBS)) {
+    status[name] ??= { ok: null, running: false, lastRun: null, lastSuccess: null, error: null, info: null };
+    status[name].label = job.label;
+    status[name].every = job.every;
+    runJob(name, job.fn);
+    setInterval(() => runJob(name, job.fn), job.every).unref?.();
+  }
+}

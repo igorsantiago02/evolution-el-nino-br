@@ -1,0 +1,14 @@
+{
+  "name": "evolution-el-nino-br",
+  "version": "1.0.0",
+  "description": "Evolution El Niño no BR — monitoramento diário do El Niño e de seus impactos no Brasil",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "update": "node server/index.js --update-once"
+  }
+}

@@ -1,0 +1,19 @@
+# Blueprint do Render: no painel, "New > Blueprint" e escolha este repositório.
+services:
+  - type: web
+    name: evolution-el-nino-br
+    runtime: node
+    plan: starter            # plano pago: o gratuito "dorme" após 15 min e apaga o disco
+    region: virginia         # mais próximo das fontes da NOAA/NASA
+    buildCommand: echo "sem dependências para instalar"
+    startCommand: node server/index.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+    disk:
+      name: dados
+      mountPath: /var/data
+      sizeGB: 1

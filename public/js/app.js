@@ -1,0 +1,188 @@
+// Evolution El Niño no BR — orquestra as seções do painel.
+import { $, $$, api, daysBetween, detectEvents, eventLabel, fmtDate, level, relTime, signed } from './core.js';
+import { initGlobe } from './globe.js';
+import { renderComparison, renderDaily, renderOniHistory, renderRegions } from './charts.js';
+import { initBrazil } from './brazil.js';
+import { initSatellite } from './satellite.js';
+
+const ALERTS = {
+  'el niño advisory': 'Alerta de El Niño ativo',
+  'final el niño advisory': 'Último aviso de El Niño (fim do evento)',
+  'el niño watch': 'Vigilância: El Niño pode se formar',
+  'la niña advisory': 'Alerta de La Niña ativo',
+  'final la niña advisory': 'Último aviso de La Niña',
+  'la niña watch': 'Vigilância: La Niña pode se formar',
+  'not active': 'Sem alerta ativo (neutro)',
+};
+
+const SOURCES = {
+  cpc: { url: 'https://www.cpc.ncep.noaa.gov/data/indices/', what: 'ONI (desde 1950), índices semanais Niño 1+2/3/3.4/4 e alerta oficial ENSO.' },
+  sst: { url: 'https://coralreefwatch.noaa.gov/product/5km/', what: 'Anomalia diária de temperatura do mar, 5 km, global — base do globo e do Niño 3.4 diário.' },
+  brazil: { url: 'https://power.larc.nasa.gov/', what: 'Chuva e temperatura diárias por estado (MERRA-2) + normais 1991–2020; malha estadual do IBGE.' },
+  gibs: { url: 'https://nasa-gibs.github.io/gibs-api-docs/', what: 'Imagens GOES-East a cada 10 min, VIIRS diário e chuva IMERG.' },
+};
+const EVERY = { cpc: 'a cada 6 h', sst: 'a cada 3 h', brazil: 'a cada 12 h', gibs: 'a cada 15 min' };
+
+async function refreshStatus() {
+  try {
+    const st = await api('/api/status', { retries: 0 });
+    const jobs = Object.entries(st.jobs);
+    const busy = jobs.some(([, j]) => j.running);
+    const err = jobs.some(([, j]) => j.ok === false);
+    const badge = $('#liveBadge');
+    badge.className = `live ${busy ? 'busy' : err ? 'err' : 'ok'}`;
+    const last = jobs.map(([, j]) => j.lastSuccess).filter(Boolean).sort().at(-1);
+    $('#liveText').textContent = busy ? 'Atualizando dados…' : `Ao vivo · atualizado ${relTime(last)}`;
+    $('#footerUpdated').textContent = last ? `Última coleta: ${new Date(last).toLocaleString('pt-BR')}` : '';
+    $('#sources').innerHTML = jobs
+      .map(([k, j]) => {
+        const info = j.info ? Object.entries(j.info).filter(([, v]) => v != null && !(Array.isArray(v) && !v.length)).map(([a, b]) => `${a}: ${Array.isArray(b) ? b.join('; ') : b}`).join(' · ') : '';
+        return `<div class="source">
+          <h4><span class="st ${j.running ? 'busy' : j.ok ? 'ok' : j.ok === false ? 'err' : ''}"></span>${j.label || k}</h4>
+          <p>${SOURCES[k]?.what ?? ''}</p>
+          <p>Atualização automática ${EVERY[k] ?? ''} · última: <b>${relTime(j.lastSuccess)}</b>${j.running ? ' · <i>coletando agora</i>' : ''}</p>
+          ${j.error ? `<p style="color:#ff9b7a">Último erro: ${j.error}</p>` : ''}
+          ${info ? `<p><code>${info}</code></p>` : ''}
+          <p><a href="${SOURCES[k]?.url}" target="_blank" rel="noopener">Fonte original ↗</a></p>
+        </div>`;
+      })
+      .join('');
+  } catch {
+    $('#liveText').textContent = 'Servidor indisponível';
+    $('#liveBadge').className = 'live err';
+  }
+}
+
+function kpi(label, value, hint, extra = '') {
+  return `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="hint">${hint}</div>${extra}</div>`;
+}
+
+function intensityPosition(v) {
+  // 5 faixas iguais: neutro (−0,5…0,5), fraco, moderado, forte, muito forte (2…3)
+  const seg = v < 0.5 ? 0 : v < 1 ? 1 : v < 1.5 ? 2 : v < 2 ? 3 : 4;
+  const lo = [-0.5, 0.5, 1, 1.5, 2][seg];
+  const span = seg === 0 ? 1 : seg === 4 ? 1 : 0.5;
+  const frac = Math.max(0, Math.min(1, (v - lo) / span));
+  return ((seg + frac) / 5) * 100;
+}
+
+function renderHero({ oni, weekly, daily, enso, currentY0, events }) {
+  const dDates = Object.keys(daily).sort();
+  const dLast = dDates.at(-1);
+  const d34 = dLast ? daily[dLast].n34 : null;
+  const wLast = weekly.at(-1);
+  const now = d34 ?? wLast.n34;
+  const oLast = oni.at(-1);
+  const lv = level(now);
+  const ev = events.find((e) => e.y0 === currentY0);
+
+  // status oficial
+  const st = (enso?.status || '').trim();
+  const pt = ALERTS[st.toLowerCase()] ?? st;
+  $('#ensoAlert').innerHTML = `● NOAA: ${pt}${enso?.issued ? ` <span style="opacity:.7;font-weight:500">· ${enso.issued}</span>` : ''}`;
+  if (/la niña/i.test(st)) $('#ensoAlert').style.cssText = 'background:rgba(79,139,255,.12);color:#a9c6ff;border-color:rgba(79,139,255,.35)';
+  else if (/not active/i.test(st)) $('#ensoAlert').style.cssText = 'background:rgba(255,255,255,.06);color:#b6bccb;border-color:#323a4d';
+
+  const elNino = now >= 0.5;
+  $('#heroVerb').textContent = elNino ? lv.label.toLowerCase() : now <= -0.5 ? 'ausente (La Niña)' : 'neutro';
+  if (!elNino) $('#heroVerb').parentElement.firstChild.textContent = 'O Pacífico está ';
+
+  // comparação com 2023 na mesma época
+  const shift = currentY0 - 2023;
+  const target = new Date(Date.parse(wLast.d));
+  target.setUTCFullYear(target.getUTCFullYear() - shift);
+  const twin = weekly.reduce((best, w) => (Math.abs(Date.parse(w.d) - target) < Math.abs(Date.parse(best.d) - target) ? w : best), weekly[0]);
+  const diff23 = wLast.n34 - twin.n34;
+  const prev4 = weekly.at(-5);
+
+  $('#heroLead').innerHTML = elNino
+    ? `A água do Pacífico equatorial está <b>${signed(now)} °C</b> acima do normal na região Niño 3.4 (${dLast ? `${fmtDate(dLast)}${daily[dLast].prelim ? ', preliminar' : ''}` : `semana de ${fmtDate(wLast.d)}`}). ${
+        ev ? `O evento começou em <b>${ev.start.s} ${ev.start.y}</b> e já dura ${ev.len} trimestres.` : ''
+      } Na mesma época do El Niño 2023–24, a anomalia era de ${signed(twin.n34)} °C — o atual está <b>${diff23 >= 0 ? 'mais quente' : 'mais frio'}</b>.${
+        enso?.synopsis ? `<br><span style="font-size:14px;color:#7d8598">Sinopse NOAA (original): “${enso.synopsis}”</span>` : ''
+      }`
+    : `A anomalia na região Niño 3.4 está em <b>${signed(now)} °C</b>, dentro da faixa neutra ou fria.`;
+
+  const levelBadge = (v) => `<span class="pill" style="background:${level(v).color};margin-top:6px">${level(v).label}</span>`;
+  $('#kpis').innerHTML = [
+    kpi(
+      'Niño 3.4 · diário',
+      `${signed(d34 ?? now, 2)}<small>°C</small>`,
+      dLast ? `satélite, ${fmtDate(dLast)}${daily[dLast].prelim ? ' · <span style="color:#ffd23a" title="Ainda não publicado na base oficial 1991–2020; convertido a partir do produto rápido da NOAA.">preliminar</span>' : ''}` : 'aguardando dado diário',
+      levelBadge(now),
+    ),
+    kpi('Oficial semanal (NOAA)', `${signed(wLast.n34)}<small>°C</small>`, `semana de ${fmtDate(wLast.d)} · <span class="${wLast.n34 >= prev4.n34 ? 'delta-up' : 'delta-down'}">${signed(wLast.n34 - prev4.n34)} em 4 sem.</span>`),
+    kpi('ONI (trimestral)', `${signed(oLast.v)}<small>°C</small>`, `${oLast.s} ${oLast.y} · índice oficial que define o evento`),
+    kpi('x El Niño 2023–24', `<span class="${diff23 >= 0 ? 'delta-up' : 'delta-down'}">${signed(diff23)}</span><small>°C</small>`, `em ${fmtDate(twin.d)} era ${signed(twin.n34)} °C`),
+    kpi('Duração', ev ? `${ev.len}<small> trimestres</small>` : '—', ev ? `desde ${ev.start.s} ${ev.start.y}${ev.ongoing ? ' · em andamento' : ''}` : 'nenhum evento ativo'),
+    kpi('Estados com influência', '<span id="kpiStates">…</span>', '<span id="kpiStatesHint">calculando com dados dos últimos 90 dias</span>'),
+  ].join('');
+
+  $$('#intensityScale span').forEach((s) => s.classList.toggle('on', now >= Number(s.dataset.min) && now < Number(s.dataset.max)));
+  $('#intensityMarker b').style.left = `${intensityPosition(now)}%`;
+  return now;
+}
+
+function onBrazilMetrics(metrics) {
+  const list = Object.entries(metrics).filter(([, m]) => m);
+  const strong = list.filter(([, m]) => m.cat.key === 'strong' || m.cat.key === 'moderate');
+  const el = $('#kpiStates');
+  if (!el) return;
+  el.innerHTML = `${strong.length}<small> de 27</small>`;
+  $('#kpiStatesHint').textContent = strong.length ? `forte/moderada: ${strong.sort((a, b) => b[1].influence - a[1].influence).slice(0, 6).map(([uf]) => uf).join(', ')}${strong.length > 6 ? '…' : ''}` : 'nenhum com sinal forte agora';
+}
+
+async function main() {
+  refreshStatus();
+  setInterval(refreshStatus, 30000);
+
+  const ctx = { onBrazilMetrics };
+  const pendingMsg = () => $('#liveText') && ($('#liveText').textContent = 'Primeira coleta em andamento…');
+  const [oni, weekly, enso, brGeo] = await Promise.all([
+    api('/api/oni', { onPending: pendingMsg }),
+    api('/api/weekly', { onPending: pendingMsg }),
+    api('/api/enso-status', { retries: 3 }).catch(() => null),
+    api('/api/brazil/geo', { onPending: pendingMsg }).catch(() => null),
+  ]);
+  const daily = await api('/api/nino-daily', { retries: 2 }).catch(() => ({}));
+  const events = detectEvents(oni);
+  const lastEv = events.at(-1);
+  ctx.currentY0 = lastEv?.ongoing ? lastEv.y0 : (lastEv?.y0 ?? new Date().getFullYear());
+  ctx.brGeo = brGeo;
+  ctx.ensoNow = renderHero({ oni, weekly, daily, enso, currentY0: ctx.currentY0, events });
+  $$('#cmpEvent option').forEach((o) => (o.disabled = Number(o.value) === ctx.currentY0));
+
+  // cada seção é independente: uma falha não derruba as outras
+  const safe = (name, fn) => fn().catch((err) => console.error(`[${name}]`, err));
+  safe('globo', () =>
+    initGlobe(ctx).catch((err) => {
+      $('#globeLoading').textContent = 'Não foi possível montar o globo. Recarregue a página; se continuar, reinicie o servidor (Ctrl+C e npm start).';
+      throw err;
+    }),
+  );
+  safe('gráficos', async () => {
+    renderDaily(daily, weekly);
+    renderRegions(weekly);
+    renderOniHistory(oni);
+    renderComparison(oni, weekly, ctx.currentY0, events);
+  });
+  safe('brasil', async () => {
+    if (!brGeo) throw new Error('malha do IBGE indisponível');
+    $('#brRanking').innerHTML = '<li class="pending">Coletando chuva e temperatura dos 27 estados (primeira execução leva ~1 min)…</li>';
+    ctx.climate = await api('/api/brazil/climate');
+    await initBrazil(ctx);
+  });
+  safe('satélite', () => initSatellite(ctx));
+
+  // dados diários ainda chegando na primeira execução: atualiza o gráfico diário depois
+  if (Object.keys(daily).length < 30)
+    setTimeout(async () => {
+      const d2 = await api('/api/nino-daily', { retries: 0 }).catch(() => null);
+      if (d2) renderDaily(d2, weekly);
+    }, 120000);
+}
+
+main().catch((err) => {
+  console.error(err);
+  $('#heroLead').textContent = 'Não foi possível carregar os dados agora. Verifique se o servidor está rodando e tente recarregar a página.';
+});

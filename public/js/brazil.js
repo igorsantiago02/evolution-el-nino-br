@@ -1,0 +1,330 @@
+// Mapa dos estados do Brasil: influência do El Niño, chuva e temperatura observadas x normal.
+import { $, $$, AXIS, TOOLTIP, fmtDate, fmt1, makeChart, monthPt, signed } from './core.js';
+
+export const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
+// aquecimento de fundo (tendência climática) em relação à normal 1991–2020, descontado da anomalia de temperatura
+const WARMING_BASELINE = 0.4;
+
+const CATS = [
+  { key: 'strong', min: 65, label: 'Influência forte', color: '#ff6a2a' },
+  { key: 'moderate', min: 40, label: 'Influência moderada', color: '#c4581f' },
+  { key: 'early', min: 20, label: 'Sinais iniciais', color: '#7a4a1a' },
+  { key: 'none', min: -1e9, label: 'Sem sinal claro', color: '#2e3442' },
+];
+const OPPOSITE = { key: 'opposite', label: 'Padrão oposto ao El Niño', color: '#35558f' };
+
+const PRECIP_BINS = [
+  [-Infinity, -50, '#8c4a12', '≤ −50%  muito seco'],
+  [-50, -25, '#c98a3a', '−50 a −25%'],
+  [-25, -10, '#6e5a3e', '−25 a −10%'],
+  [-10, 10, '#3a3f4d', 'perto do normal'],
+  [10, 25, '#2f6b72', '+10 a +25%'],
+  [25, 50, '#2f9aa8', '+25 a +50%'],
+  [50, Infinity, '#4fd0e0', '≥ +50%  muito chuvoso'],
+];
+const TEMP_BINS = [
+  [-Infinity, -1, '#3266c8', '≤ −1 °C'],
+  [-1, -0.3, '#4a6aa0', '−1 a −0,3 °C'],
+  [-0.3, 0.3, '#3a3f4d', 'perto do normal'],
+  [0.3, 1, '#a9471f', '+0,3 a +1 °C'],
+  [1, 2, '#d9592a', '+1 a +2 °C'],
+  [2, Infinity, '#ff7a3a', '≥ +2 °C'],
+];
+const DRY = '#23262f';
+const REGION_KEY = { Norte: 'N', Nordeste: 'NE', 'Centro-Oeste': 'CO', Sudeste: 'SE', Sul: 'S' };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const binColor = (bins, v) => bins.find(([a, b]) => v >= a && v < b)?.[2];
+
+export function computeMetrics(climate, props, windowDays, enso) {
+  const s = climate.states[props.uf];
+  if (!s) return null;
+  const n = climate.dates.length;
+  const from = Math.max(0, n - windowDays);
+  let P = 0, PN = 0, dT = 0, nT = 0;
+  for (let i = from; i < n; i++) {
+    if (s.p[i] != null && s.pn[i] != null) { P += s.p[i]; PN += s.pn[i]; }
+    if (s.t[i] != null && s.tn[i] != null) { dT += s.t[i] - s.tn[i]; nT++; }
+  }
+  dT = nT ? dT / nT : null;
+  const informative = PN >= 30;
+  const pct = PN > 0 ? (P / PN - 1) * 100 : null;
+  const pScore = informative && props.pSign && pct != null ? clamp((props.pSign * pct) / 60, -1, 1) : null;
+  // frio não "desmente" o El Niño tanto quanto o calor o confirma: limite inferior de −0,5
+  const tScore = dT == null ? null : clamp((dT - WARMING_BASELINE) / 2.1, -0.5, 1);
+  const wP = pScore == null ? 0 : props.pSens;
+  const wT = tScore == null ? 0 : props.tSens * 0.5;
+  const combined = wP + wT ? ((pScore ?? 0) * wP + (tScore ?? 0) * wT) / (wP + wT) : 0;
+  // confiança: estados com sinal só na temperatura (ou em estação seca) ficam limitados a ~60
+  const confidence = 0.4 + 0.6 * Math.min(1, (wP + wT) / 1.5);
+  const ensoFactor = clamp(enso / 1.5, 0, 1);
+  const influence = Math.round(100 * combined * ensoFactor * confidence);
+  const cat = combined < -0.15 && ensoFactor > 0 ? OPPOSITE : CATS.find((c) => influence >= c.min);
+  return { P, PN, pct, informative, dT, pScore, tScore, combined, influence, cat, from, to: n - 1 };
+}
+
+function interpret(props, m, windowDays) {
+  const parts = [];
+  if (m.informative) {
+    const dir = m.pct < -10 ? `${fmt1(Math.abs(m.pct))}% abaixo do normal` : m.pct > 10 ? `${fmt1(m.pct)}% acima do normal` : 'perto do normal';
+    let fit = '';
+    if (props.pSign && Math.abs(m.pct) > 10) fit = Math.sign(m.pct) === props.pSign ? ' — <b>coerente com o El Niño</b>' : ' — <b>contrário ao padrão típico</b>';
+    parts.push(`Nos últimos ${windowDays} dias choveu <b>${Math.round(m.P)} mm</b>, ${dir} (normal: ${Math.round(m.PN)} mm)${fit}.`);
+  } else {
+    parts.push(`É época seca no estado (normal de apenas ${Math.round(m.PN)} mm em ${windowDays} dias), então a chuva quase não ajuda a medir o El Niño agora; vale mais olhar a temperatura.`);
+  }
+  if (m.dT != null) {
+    const t = m.dT > 0.3 ? `<b>${signed(m.dT)} °C</b> acima do normal` : m.dT < -0.3 ? `<b>${signed(m.dT)} °C</b> abaixo do normal` : 'perto do normal';
+    parts.push(`A temperatura média ficou ${t}${m.dT > 0.3 ? ' — o El Niño tende a aquecer o país' : ''}.`);
+  }
+  return parts.join(' ');
+}
+
+export async function initBrazil(ctx) {
+  const { brGeo: geo, climate } = ctx;
+  const state = { metric: 'influence', window: 90, region: '', selected: null, metrics: {} };
+
+  const map = L.map('brMap', { zoomSnap: 0.25, minZoom: 3, maxZoom: 10, attributionControl: true, zoomControl: true, scrollWheelZoom: false });
+  L.tileLayer(`${ESRI}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
+    attribution: 'Mapa base: Esri · Malha: IBGE · Clima: NASA POWER',
+    maxNativeZoom: 16,
+  }).addTo(map);
+  map.createPane('labels');
+  map.getPane('labels').style.zIndex = 650;
+  map.getPane('labels').style.pointerEvents = 'none';
+  const cityLabels = L.tileLayer(`${ESRI}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, { pane: 'labels', opacity: 0.85, maxNativeZoom: 16 });
+  map.on('click', () => {}); // evita clique vazio fechar tooltip
+  map.getContainer().addEventListener('mouseenter', () => map.scrollWheelZoom.enable());
+  map.getContainer().addEventListener('mouseleave', () => map.scrollWheelZoom.disable());
+
+  const layerByUf = {};
+  const labelLayer = L.layerGroup().addTo(map);
+  const pointsLayer = L.layerGroup().addTo(map);
+
+  const colorOf = (props) => {
+    const m = state.metrics[props.uf];
+    if (!m) return '#222';
+    if (state.metric === 'influence') return m.cat.color;
+    if (state.metric === 'precip') return m.informative ? binColor(PRECIP_BINS, m.pct) : DRY;
+    return binColor(TEMP_BINS, m.dT ?? 0);
+  };
+  const valueText = (m) => {
+    if (state.metric === 'influence') return m.cat === OPPOSITE ? 'oposto' : `${Math.max(0, m.influence)}`;
+    if (state.metric === 'precip') return m.informative ? `${signed(m.pct, 0)}%` : 'seco';
+    return `${signed(m.dT)}°`;
+  };
+  const styleOf = (f) => {
+    const dim = state.region && REGION_KEY[f.properties.region] !== state.region;
+    const sel = state.selected === f.properties.uf;
+    // estado em zoom fica mais transparente para mostrar cidades e rios por baixo
+    return { fillColor: colorOf(f.properties), fillOpacity: dim ? 0.18 : sel ? 0.5 : 0.88, color: sel ? '#ffffff' : '#0b0d14', weight: sel ? 3 : 1.2, opacity: 1 };
+  };
+
+  const geoLayer = L.geoJSON(geo, {
+    style: styleOf,
+    onEachFeature: (f, layer) => {
+      layerByUf[f.properties.uf] = layer;
+      layer.bindTooltip(() => tooltipHtml(f.properties), { sticky: true, className: 'br-tip', direction: 'top', offset: [0, -8] });
+      layer.on({
+        mouseover: () => layer.setStyle({ weight: 2.5, color: '#fff' }),
+        mouseout: () => layer.setStyle(styleOf(f)),
+        click: () => select(f.properties.uf),
+      });
+    },
+  }).addTo(map);
+  const brBounds = geoLayer.getBounds();
+  map.setMaxBounds(brBounds.pad(0.6));
+  // o container pode mudar de tamanho depois do layout: reajusta enquanto nada estiver selecionado
+  new ResizeObserver(() => {
+    map.invalidateSize();
+    if (!state.selected && !state.region) map.fitBounds(brBounds, { padding: [10, 10] });
+  }).observe(map.getContainer());
+  map.fitBounds(brBounds, { padding: [10, 10] });
+
+  function tooltipHtml(p) {
+    const m = state.metrics[p.uf];
+    if (!m) return p.name;
+    return `<b style="font-size:14px">${p.name}</b> <span style="color:#7d8598">${p.region}</span><br>
+      <span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${m.cat.color};margin-right:6px"></span>${m.cat.label}${m.cat === OPPOSITE ? '' : ` · <b>${Math.max(0, m.influence)}</b>/100`}<br>
+      Chuva: <b>${m.informative ? `${signed(m.pct, 0)}%` : 'estação seca'}</b> &nbsp; Temp.: <b>${signed(m.dT)} °C</b><br>
+      <span style="color:#7d8598">Clique para ver detalhes</span>`;
+  }
+
+  function legend() {
+    const el = $('#brLegend');
+    const rows =
+      state.metric === 'influence'
+        ? [...CATS.map((c) => [c.color, c.label]), [OPPOSITE.color, OPPOSITE.label]]
+        : state.metric === 'precip'
+          ? [...PRECIP_BINS.map((b) => [b[2], b[3]]), [DRY, 'estação seca (sem sinal)']]
+          : TEMP_BINS.map((b) => [b[2], b[3]]);
+    const title = { influence: 'Influência do El Niño (0–100)', precip: `Chuva x normal (${state.window} dias)`, temp: `Temperatura x normal (${state.window} dias)` }[state.metric];
+    el.innerHTML = `<div class="title">${title}</div>${rows.map(([c, l]) => `<div class="row"><span class="sw" style="background:${c}"></span>${l}</div>`).join('')}`;
+  }
+
+  function labels() {
+    labelLayer.clearLayers();
+    for (const f of geo.features) {
+      const p = f.properties;
+      const m = state.metrics[p.uf];
+      if (!m) continue;
+      const [lon, lat] = p.label;
+      labelLayer.addLayer(
+        L.marker([lat, lon], {
+          interactive: false,
+          icon: L.divIcon({ className: 'uf-label', html: `<div>${p.uf}<small>${valueText(m)}</small></div>`, iconSize: [0, 0] }),
+        }),
+      );
+    }
+  }
+
+  function ranking() {
+    const list = geo.features
+      .map((f) => f.properties)
+      .filter((p) => !state.region || REGION_KEY[p.region] === state.region)
+      .map((p) => ({ p, m: state.metrics[p.uf] }))
+      .filter((x) => x.m)
+      .sort((a, b) => b.m.influence - a.m.influence);
+    $('#brRanking').innerHTML = list
+      .map(({ p, m }) => `<li data-uf="${p.uf}"><span class="uf" style="color:${m.cat.color === '#2e3442' ? '#b6bccb' : m.cat.color}">${p.uf}</span>
+        <div><div class="nm">${p.name} <span style="color:#7d8598;font-size:12px">· ${m.cat.label}</span></div><div class="barbg"><i style="width:${clamp(m.influence, 0, 100)}%;background:${m.cat.color}"></i></div></div>
+        <span class="sc">${m.cat === OPPOSITE ? '—' : Math.max(0, m.influence)}</span></li>`)
+      .join('');
+  }
+
+  function recompute() {
+    for (const f of geo.features) state.metrics[f.properties.uf] = computeMetrics(climate, f.properties, state.window, ctx.ensoNow);
+    geoLayer.setStyle(styleOf);
+    legend();
+    labels();
+    if (state.selected) panel(state.selected);
+    else ranking();
+    ctx.onBrazilMetrics?.(state.metrics, geo);
+  }
+
+  function clearSelection() {
+    state.selected = null;
+    pointsLayer.clearLayers();
+    geoLayer.setStyle(styleOf);
+    $('#brBack').classList.add('hidden');
+    map.removeLayer(cityLabels);
+    map.flyToBounds(brBounds, { padding: [10, 10], duration: 0.8 });
+    $('#brPanel').innerHTML = `<div class="br-panel-empty"><h3>Ranking de influência</h3><p class="sub">Estados onde o clima observado mais se parece com o “padrão El Niño”.</p><ol class="ranking" id="brRanking"></ol></div>`;
+    ranking();
+  }
+
+  function select(uf) {
+    state.selected = uf;
+    geoLayer.setStyle(styleOf);
+    const layer = layerByUf[uf];
+    map.flyToBounds(layer.getBounds(), { padding: [40, 40], duration: 0.9, maxZoom: 8 });
+    cityLabels.addTo(map);
+    $('#brBack').classList.remove('hidden');
+    pointsLayer.clearLayers();
+    const p = layer.feature.properties;
+    for (const [lon, lat] of p.points)
+      pointsLayer.addLayer(L.circleMarker([lat, lon], { radius: 4, color: '#fff', weight: 1.5, fillColor: '#ff8a1f', fillOpacity: 1 }).bindTooltip('Ponto de medição (NASA POWER)', { className: 'br-tip' }));
+    panel(uf);
+    if (innerWidth < 1080) $('#brPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function panel(uf) {
+    const p = layerByUf[uf].feature.properties;
+    const m = state.metrics[uf];
+    const s = climate.states[uf];
+    const range = `${fmtDate(climate.dates[m.from])} a ${fmtDate(climate.dates[m.to])}`;
+    $('#brPanel').innerHTML = `
+      <div class="state-head">
+        <div><h3>${p.name}</h3><div class="region">${p.region} · ${range}</div></div>
+        <button class="btn ghost" id="brClose" type="button">✕</button>
+      </div>
+      <span class="badge" style="background:${m.cat.color};color:${m.cat.key === 'strong' ? '#1a0d00' : '#fff'}">${m.cat.label}${m.cat === OPPOSITE ? '' : ` · ${Math.max(0, m.influence)}/100`}</span>
+      <div class="metrics">
+        <div class="metric"><div class="label">Chuva</div><div class="value" style="color:${m.informative ? (m.pct < 0 ? '#e0a458' : '#4fb3bf') : '#7d8598'}">${m.informative ? `${signed(m.pct, 0)}%` : 'seco'}</div><div class="hint">${Math.round(m.P)} de ${Math.round(m.PN)} mm</div></div>
+        <div class="metric"><div class="label">Temperatura</div><div class="value" style="color:${m.dT > 0 ? '#ff8a6a' : '#8fb5ff'}">${signed(m.dT)}°</div><div class="hint">média x normal</div></div>
+        <div class="metric"><div class="label">Influência</div><div class="value">${m.cat === OPPOSITE ? '—' : Math.max(0, m.influence)}</div><div class="hint">de 0 a 100</div></div>
+      </div>
+      <p style="margin:0 0 8px;color:#b6bccb;font-size:14px">${interpret(p, m, state.window)}</p>
+      <div class="expect"><b>O que o El Niño costuma causar aqui:</b> ${p.impact} <br><b>Quando:</b> ${p.season}</div>
+      <h4 style="margin:14px 0 2px;font-size:13px">Chuva acumulada no período x normal</h4>
+      <div class="state-chart" id="stPrecip"></div>
+      <h4 style="margin:10px 0 2px;font-size:13px">Temperatura média diária x normal</h4>
+      <div class="state-chart" id="stTemp"></div>
+      <p class="note">${s.n} pontos de medição dentro do estado (marcados no mapa). Dados diários NASA POWER/MERRA-2; normal 1991–2020.</p>`;
+    $('#brClose').addEventListener('click', clearSelection);
+
+    const dates = climate.dates.slice(m.from, m.to + 1);
+    let accP = 0, accN = 0;
+    const cumP = [], cumN = [];
+    for (let i = m.from; i <= m.to; i++) {
+      accP += s.p[i] ?? 0;
+      accN += s.pn[i] ?? 0;
+      cumP.push(+accP.toFixed(1));
+      cumN.push(+accN.toFixed(1));
+    }
+    const xAxis = { type: 'category', data: dates, ...AXIS, axisLabel: { ...AXIS.axisLabel, formatter: (d) => `${Number(d.slice(8))} ${monthPt(Number(d.slice(5, 7)) - 1)}` } };
+    const tip = (unit, digits) => ({
+      ...TOOLTIP,
+      trigger: 'axis',
+      formatter: (ps) => `<b>${fmtDate(ps[0].name)}</b><br>${ps.map((x) => `${x.marker} ${x.seriesName}: <b>${x.value == null ? '—' : fmt1(x.value)} ${unit}</b>`).join('<br>')}`,
+    });
+    const legendCfg = { textStyle: { color: '#b6bccb', fontSize: 11.5 }, icon: 'roundRect', itemWidth: 12, itemHeight: 4, top: 0 };
+    makeChart($('#stPrecip')).setOption({
+      grid: { left: 44, right: 12, top: 28, bottom: 24 },
+      legend: legendCfg,
+      tooltip: tip('mm'),
+      xAxis,
+      yAxis: { type: 'value', ...AXIS, name: 'mm', nameTextStyle: { color: '#7d8598' } },
+      series: [
+        { name: 'Observado', type: 'line', showSymbol: false, data: cumP, lineStyle: { width: 2.5, color: '#4fb3bf' }, itemStyle: { color: '#4fb3bf' }, areaStyle: { color: 'rgba(79,179,191,0.15)' } },
+        { name: 'Normal', type: 'line', showSymbol: false, data: cumN, lineStyle: { width: 2, type: 'dashed', color: '#b6bccb' }, itemStyle: { color: '#b6bccb' } },
+      ],
+    });
+    makeChart($('#stTemp')).setOption({
+      grid: { left: 44, right: 12, top: 28, bottom: 24 },
+      legend: legendCfg,
+      tooltip: tip('°C'),
+      xAxis,
+      yAxis: { type: 'value', ...AXIS, scale: true, name: '°C', nameTextStyle: { color: '#7d8598' } },
+      series: [
+        { name: 'Observado', type: 'line', showSymbol: false, data: s.t.slice(m.from, m.to + 1), lineStyle: { width: 2, color: '#ff8a6a' }, itemStyle: { color: '#ff8a6a' } },
+        { name: 'Normal', type: 'line', showSymbol: false, data: s.tn.slice(m.from, m.to + 1).map((v) => +v.toFixed(1)), lineStyle: { width: 2, type: 'dashed', color: '#b6bccb' }, itemStyle: { color: '#b6bccb' } },
+      ],
+    });
+  }
+
+  // controles
+  $('#brBack').addEventListener('click', clearSelection);
+  $('#brPanel').addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-uf]');
+    if (li) select(li.dataset.uf);
+  });
+  $$('#brMetric button').forEach((b) =>
+    b.addEventListener('click', () => {
+      $$('#brMetric button').forEach((x) => x.classList.toggle('on', x === b));
+      state.metric = b.dataset.m;
+      recompute();
+    }),
+  );
+  $$('#brWindow button').forEach((b) =>
+    b.addEventListener('click', () => {
+      $$('#brWindow button').forEach((x) => x.classList.toggle('on', x === b));
+      state.window = Number(b.dataset.w);
+      recompute();
+    }),
+  );
+  $$('#brRegions button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.r === '');
+    b.addEventListener('click', () => {
+      $$('#brRegions button').forEach((x) => x.classList.toggle('on', x === b));
+      state.region = b.dataset.r;
+      if (state.selected) clearSelection();
+      geoLayer.setStyle(styleOf);
+      const feats = geo.features.filter((f) => !state.region || REGION_KEY[f.properties.region] === state.region);
+      map.flyToBounds(L.geoJSON({ type: 'FeatureCollection', features: feats }).getBounds(), { padding: [20, 20], duration: 0.8 });
+      ranking();
+    });
+  });
+
+  recompute();
+  return { select };
+}

@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Evolution El Niño no BR</title>
+  <meta name="description" content="Acompanhe dia a dia a evolução do El Niño e quais estados do Brasil já sentem seus efeitos.">
+  <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#inicio">
+      <img src="/img/logo.svg" alt="" width="34" height="34">
+      <span><strong>Evolution El Niño</strong> <em>no BR</em></span>
+    </a>
+    <nav class="nav">
+      <a href="#globo">Globo</a>
+      <a href="#evolucao">Evolução</a>
+      <a href="#comparativo">Comparativo</a>
+      <a href="#brasil">Estados do BR</a>
+      <a href="#satelite">Satélite</a>
+      <a href="#fontes">Fontes</a>
+    </nav>
+    <button class="live" id="liveBadge" type="button" title="Situação das coletas automáticas">
+      <span class="dot"></span><span id="liveText">Conectando…</span>
+    </button>
+  </header>
+
+  <main>
+    <!-- ============ HERO / VISÃO GERAL ============ -->
+    <section id="inicio" class="hero">
+      <div class="hero-text">
+        <p class="eyebrow" id="ensoAlert">Status oficial NOAA: carregando…</p>
+        <h1>O El Niño está <span id="heroVerb" class="hl">—</span></h1>
+        <p class="lead" id="heroLead">Carregando os dados mais recentes do Pacífico equatorial…</p>
+        <div class="kpis" id="kpis">
+          <div class="kpi skeleton"></div><div class="kpi skeleton"></div><div class="kpi skeleton"></div>
+          <div class="kpi skeleton"></div><div class="kpi skeleton"></div><div class="kpi skeleton"></div>
+        </div>
+        <div class="intensity">
+          <div class="intensity-scale" id="intensityScale">
+            <span data-min="-99" data-max="0.5">Neutro</span>
+            <span data-min="0.5" data-max="1">Fraco</span>
+            <span data-min="1" data-max="1.5">Moderado</span>
+            <span data-min="1.5" data-max="2">Forte</span>
+            <span data-min="2" data-max="99">Muito forte</span>
+          </div>
+          <div class="intensity-marker" id="intensityMarker"><b></b></div>
+        </div>
+      </div>
+      <aside class="hero-explain">
+        <h3>Como ler este painel</h3>
+        <ol>
+          <li><b>Água do Pacífico mais quente que o normal</b> é o motor do El Niño. A região-chave é a <b>Niño 3.4</b>, no meio do oceano.</li>
+          <li>Anomalia acima de <b>+0,5 °C</b> por vários meses = El Niño. Acima de <b>+1,5 °C</b> = forte; acima de <b>+2,0 °C</b> = muito forte.</li>
+          <li>No Brasil, o padrão clássico é <b class="t-dry">seca no Norte e Nordeste</b>, <b class="t-wet">chuva demais no Sul</b> e <b class="t-hot">calor no Centro-Sul</b>.</li>
+        </ol>
+      </aside>
+    </section>
+
+    <!-- ============ GLOBO ============ -->
+    <section id="globo" class="block">
+      <div class="block-head">
+        <div>
+          <h2>Temperatura do oceano em relação ao normal</h2>
+          <p class="sub">Anomalia diária da temperatura da superfície do mar (TSM) em relação à média 1991–2020. Arraste para girar, role para aproximar e passe o mouse para ver o valor.</p>
+        </div>
+        <div class="controls">
+          <label class="toggle"><input type="checkbox" id="cmpToggle"> <span>Comparar lado a lado</span></label>
+          <select id="cmpEvent" aria-label="Evento para comparação">
+            <option value="2023">com El Niño 2023–24</option>
+            <option value="2015">com El Niño 2015–16</option>
+          </select>
+          <label class="toggle"><input type="checkbox" id="boxToggle" checked> <span>Regiões Niño</span></label>
+        </div>
+      </div>
+      <div class="globe-wrap" id="globeWrap">
+        <div class="globe-cell">
+          <div class="globe-tag" id="globeTagA">—</div>
+          <div class="globe" id="globeA"></div>
+        </div>
+        <div class="globe-cell hidden" id="globeCellB">
+          <div class="globe-tag alt" id="globeTagB">—</div>
+          <div class="globe" id="globeB"></div>
+        </div>
+        <div class="globe-tip" id="globeTip"></div>
+        <div class="globe-loading" id="globeLoading">Montando o globo…</div>
+      </div>
+      <div class="timeline">
+        <button class="btn icon" id="playBtn" type="button" aria-label="Reproduzir evolução">▶</button>
+        <div class="timeline-track">
+          <input type="range" id="frameSlider" min="0" max="0" value="0" aria-label="Data do quadro">
+          <div class="timeline-labels" id="timelineLabels"></div>
+        </div>
+        <div class="timeline-date" id="frameDate">—</div>
+        <div class="seg" id="frameMode" role="group" aria-label="Escala de tempo">
+          <button type="button" data-mode="monthly" class="on">Mensal (18 meses)</button>
+          <button type="button" data-mode="daily">Diário (90 dias)</button>
+        </div>
+      </div>
+      <div class="colorbar">
+        <span>Mais frio</span>
+        <div class="bar" id="colorbar"></div>
+        <span>Mais quente</span>
+        <div class="ticks"><i>−4</i><i>−3</i><i>−2</i><i>−1</i><i>0</i><i>+1</i><i>+2</i><i>+3</i><i>+4</i><i>+5 °C</i></div>
+      </div>
+    </section>
+
+    <!-- ============ EVOLUÇÃO ============ -->
+    <section id="evolucao" class="block">
+      <div class="block-head">
+        <div>
+          <h2>Evolução do aquecimento</h2>
+          <p class="sub">Quanto mais alto, mais forte o El Niño. As faixas coloridas marcam a intensidade.</p>
+        </div>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <header><h3>Niño 3.4 — dia a dia</h3><span class="src">NOAA Coral Reef Watch · diário</span></header>
+          <div class="chart" id="chDaily"></div>
+        </article>
+        <article class="card">
+          <header><h3>As 4 regiões do Pacífico — semanal</h3><span class="src">NOAA CPC · OISST v2.1</span></header>
+          <div class="chart" id="chRegions"></div>
+          <p class="note">Niño 1+2 fica colado à costa do Peru/Equador; Niño 4 no Pacífico central-oeste. Quando o calor chega à costa da América do Sul, o chamado “El Niño costeiro” intensifica chuvas no Peru e afeta o Sul do Brasil.</p>
+        </article>
+      </div>
+      <article class="card">
+        <header><h3>Histórico do Índice Oceânico Niño (ONI) desde 1950</h3><span class="src">NOAA CPC · média de 3 meses</span></header>
+        <div class="chart tall" id="chOni"></div>
+        <p class="note">Barras vermelhas = fases quentes (El Niño); azuis = fases frias (La Niña). Use o controle abaixo do gráfico para aproximar um período.</p>
+      </article>
+    </section>
+
+    <!-- ============ COMPARATIVO ============ -->
+    <section id="comparativo" class="block">
+      <div class="block-head">
+        <div>
+          <h2>Este El Niño x os anteriores</h2>
+          <p class="sub">Eventos alinhados pelo ano de início (ano 0). Assim dá para ver se o atual está à frente ou atrás dos grandes eventos no mesmo ponto do calendário.</p>
+        </div>
+        <div class="seg" id="cmpEvents" role="group" aria-label="Eventos exibidos"></div>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <header><h3>ONI alinhado por evento</h3><span class="src">NOAA CPC</span></header>
+          <div class="chart" id="chCmpOni"></div>
+        </article>
+        <article class="card">
+          <header><h3>Niño 3.4 semanal alinhado</h3><span class="src">NOAA CPC · OISST</span></header>
+          <div class="chart" id="chCmpWeekly"></div>
+        </article>
+      </div>
+      <article class="card">
+        <header><h3>Placar dos eventos</h3><span class="src">Calculado a partir do ONI</span></header>
+        <div class="table-wrap"><table class="table" id="cmpTable"></table></div>
+      </article>
+    </section>
+
+    <!-- ============ BRASIL ============ -->
+    <section id="brasil" class="block">
+      <div class="block-head">
+        <div>
+          <h2>Quais estados já sentem o El Niño?</h2>
+          <p class="sub">Comparamos a chuva e a temperatura observadas em cada estado com o normal (1991–2020) e com o que o El Niño costuma provocar ali. Clique em um estado para dar zoom e ver os detalhes.</p>
+        </div>
+        <div class="controls">
+          <div class="seg" id="brMetric" role="group" aria-label="Indicador do mapa">
+            <button type="button" data-m="influence" class="on">Influência</button>
+            <button type="button" data-m="precip">Chuva</button>
+            <button type="button" data-m="temp">Temperatura</button>
+          </div>
+          <div class="seg" id="brWindow" role="group" aria-label="Janela de tempo">
+            <button type="button" data-w="30">30 dias</button>
+            <button type="button" data-w="60">60 dias</button>
+            <button type="button" data-w="90" class="on">90 dias</button>
+          </div>
+        </div>
+      </div>
+      <div class="br-layout">
+        <div class="br-map-wrap">
+          <div id="brMap" class="br-map"></div>
+          <button class="btn back hidden" id="brBack" type="button">← Brasil inteiro</button>
+          <div class="br-legend" id="brLegend"></div>
+          <div class="regions" id="brRegions">
+            <button type="button" data-r="">Todos</button>
+            <button type="button" data-r="N">Norte</button>
+            <button type="button" data-r="NE">Nordeste</button>
+            <button type="button" data-r="CO">Centro-Oeste</button>
+            <button type="button" data-r="SE">Sudeste</button>
+            <button type="button" data-r="S">Sul</button>
+          </div>
+        </div>
+        <aside class="br-panel" id="brPanel">
+          <div class="br-panel-empty">
+            <h3>Ranking de influência</h3>
+            <p class="sub">Estados onde o clima observado mais se parece com o “padrão El Niño”.</p>
+            <ol class="ranking" id="brRanking"></ol>
+          </div>
+        </aside>
+      </div>
+      <p class="note">O índice de influência (0–100) combina: (1) o quanto a chuva e a temperatura do período se afastaram do normal <i>na direção</i> que o El Niño costuma provocar no estado, (2) a sensibilidade histórica do estado ao fenômeno e (3) a intensidade atual do El Niño. É um indicador para leitura rápida, não uma atribuição científica formal — outros fatores (Atlântico, frentes frias, bloqueios) também mexem no clima.</p>
+    </section>
+
+    <!-- ============ SATÉLITE ============ -->
+    <section id="satelite" class="block">
+      <div class="block-head">
+        <div>
+          <h2>Satélite — nuvens agora</h2>
+          <p class="sub">Imagens do satélite geoestacionário GOES-East (NOAA/NASA) a cada 10 minutos. Use o player para ver o movimento das nuvens nas últimas 3 horas.</p>
+        </div>
+        <div class="seg" id="satLayer" role="group" aria-label="Camada de satélite">
+          <button type="button" data-l="geocolor" class="on">Nuvens (cor)</button>
+          <button type="button" data-l="ir">Infravermelho</button>
+          <button type="button" data-l="viirs">Alta resolução (diário)</button>
+        </div>
+      </div>
+      <div class="sat-wrap">
+        <div id="satMap" class="sat-map"></div>
+        <div class="sat-player">
+          <button class="btn icon" id="satPlay" type="button" aria-label="Reproduzir animação">▶</button>
+          <div class="sat-mid">
+            <div class="sat-time" id="satTime">—</div>
+            <input type="range" id="satSlider" min="0" max="0" value="0" aria-label="Horário da imagem">
+          </div>
+          <button class="btn ghost" id="satLive" type="button">Ao vivo</button>
+          <label class="toggle small"><input type="checkbox" id="satRain"> <span>Chuva (IMERG)</span></label>
+        </div>
+        <div class="sat-hint" id="satHint">No infravermelho, quanto mais <b>branco/colorido</b>, mais alto e frio o topo da nuvem — sinal de tempestade.</div>
+      </div>
+    </section>
+
+    <!-- ============ FONTES ============ -->
+    <section id="fontes" class="block">
+      <div class="block-head"><div><h2>Fontes de dados e atualização</h2>
+        <p class="sub">Tudo é coletado automaticamente pelo servidor. Nenhum número é digitado à mão.</p></div></div>
+      <div class="sources" id="sources"></div>
+      <details class="method">
+        <summary>Metodologia em detalhes</summary>
+        <ul>
+          <li><b>Globo:</b> anomalia de TSM do NOAA Coral Reef Watch (5 km, climatologia 1991–2020), amostrada a cada 1° de latitude/longitude. Quadros mensais usam o dia 15 de cada mês. Os dias que a NOAA ainda não publicou nessa base (atraso de ~6 dias) vêm do produto rápido do mesmo Coral Reef Watch (~2 dias de atraso), que usa o mesmo dado de temperatura com uma climatologia mais antiga. Convertemos esses dias para a base 1991–2020 subtraindo, ponto a ponto, a diferença entre as duas climatologias medida no último dia que os dois produtos têm em comum. Esses dias aparecem marcados como <b>preliminar</b> e são trocados pelo dado oficial assim que ele sai.</li>
+          <li><b>Niño 3.4 diário:</b> média ponderada pela latitude da anomalia de TSM em 5°N–5°S, 170°O–120°O, calculada a partir do mesmo campo diário. Pode diferir alguns décimos do índice oficial semanal (OISST), que usa outro produto.</li>
+          <li><b>ONI:</b> índice oficial da NOAA (ERSSTv5), média móvel de 3 meses; El Niño = ONI ≥ +0,5 °C por 5 trimestres seguidos.</li>
+          <li><b>Estados:</b> de 3 a 8 pontos dentro de cada estado (malha IBGE). Chuva e temperatura diárias do NASA POWER (reanálise MERRA-2 com chuva corrigida por satélite), comparadas às normais mensais 1991–2020 do mesmo conjunto de dados (interpoladas por dia).</li>
+          <li><b>Índice de influência:</b> chuva → anomalia percentual multiplicada pelo sinal esperado do El Niño no estado (déficit no N/NE, excesso no Sul), saturando em ±60%; temperatura → anomalia em °C, descontado +0,4 °C de aquecimento de fundo (tendência climática desde a normal 1991–2020), saturando em +2,1 °C acima disso. As duas partes são ponderadas pela sensibilidade histórica do estado; estados cujo sinal é só na temperatura (ou que estão em estação seca) recebem um fator de confiança menor e ficam limitados a cerca de 60. O resultado é multiplicado pela intensidade atual (Niño 3.4 / 1,5 °C, limitado a 1). Em estação seca (normal &lt; 30 mm no período) a chuva é ignorada.</li>
+          <li><b>Satélite:</b> mosaicos da NASA GIBS: GOES-East ABI GeoColor e banda 13 (10 min), VIIRS NOAA-20 cor real (diário) e chuva IMERG (diário).</li>
+        </ul>
+      </details>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span><b>Evolution El Niño no BR</b> · dados públicos NOAA, NASA e IBGE</span>
+    <span id="footerUpdated"></span>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/globe.gl@2.34.4/dist/globe.gl.min.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
