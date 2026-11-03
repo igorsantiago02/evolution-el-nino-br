@@ -5,9 +5,10 @@ import * as cpc from './sources/cpc.js';
 import * as crw from './sources/crw.js';
 import * as br from './sources/brazil.js';
 import { fetchGibsTimes } from './sources/gibs.js';
-import { FRAMES_DIR, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
+import { FRAMES_DIR, ROOT, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
 
 const HOUR = 3600e3;
+const SEED_DIR = path.join(ROOT, 'server', 'seed');
 const DAILY_FRAMES = 90;
 
 export const status = {};
@@ -143,12 +144,18 @@ async function jobSst(report) {
 async function jobBrazil(report) {
   let geo = await readJSON('br-states.json');
   if (!geo || Date.now() - Date.parse(geo.fetched || 0) > 30 * 24 * HOUR) {
-    geo = await br.fetchStatesGeo();
-    for (const f of geo.features) {
-      f.properties.points = br.samplePoints(f.geometry);
-      f.properties.label = br.labelPoint(f.geometry).map((v) => +v.toFixed(3));
+    try {
+      geo = await br.fetchStatesGeo();
+      for (const f of geo.features) {
+        f.properties.points = br.samplePoints(f.geometry);
+        f.properties.label = br.labelPoint(f.geometry).map((v) => +v.toFixed(3));
+      }
+      geo.fetched = new Date().toISOString();
+    } catch (err) {
+      // a API do IBGE recusa conexões de alguns servidores fora do Brasil: usa a malha que acompanha o projeto
+      log('brazil', `IBGE indisponível (${err.message}); usando server/seed/br-states.json`);
+      geo = geo ?? JSON.parse(await readFile(path.join(SEED_DIR, 'br-states.json'), 'utf8'));
     }
-    geo.fetched = new Date().toISOString();
     await writeJSON('br-states.json', geo);
   }
 
