@@ -204,7 +204,7 @@ async function jobBrazil(report) {
 async function jobGibs() {
   const times = await fetchGibsTimes();
   await writeJSON('gibs.json', { ...times, fetched: new Date().toISOString() });
-  return { geocolor: times.layers.geocolor.latest };
+  return { geocolor: times.layers.geocolor.latest, quadros: times.layers.geocolor.times.length, indisponiveis: times.unavailable };
 }
 
 export const JOBS = {

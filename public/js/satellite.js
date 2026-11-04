@@ -41,6 +41,22 @@ export async function initSatellite(ctx) {
   let gibs = await api('/api/gibs');
   const state = { layer: 'geocolor', idx: 0, timer: null, layers: [], rain: null };
 
+  // camada fora do ar na NASA: desativa o botão em vez de mostrar um mapa vazio
+  function syncAvailability() {
+    $$('#satLayer button').forEach((b) => {
+      const ok = Boolean(gibs.layers[b.dataset.l]);
+      b.disabled = !ok;
+      b.title = ok ? '' : 'Imagem temporariamente indisponível na NASA';
+      b.style.opacity = ok ? '' : 0.4;
+    });
+    $('#satRain').disabled = !gibs.layers.imerg;
+    if (!gibs.layers[state.layer]) {
+      state.layer = 'geocolor';
+      $$('#satLayer button').forEach((x) => x.classList.toggle('on', x.dataset.l === 'geocolor'));
+    }
+  }
+  syncAvailability();
+
   function tileUrl(key, time) {
     const l = gibs.layers[key];
     return `${gibs.base}/${l.id}/default/${time}/${l.tms}/{z}/{y}/{x}.${l.ext}`;
@@ -110,6 +126,7 @@ export async function initSatellite(ctx) {
   });
   $('#satLive').addEventListener('click', async () => {
     gibs = await api('/api/gibs');
+    syncAvailability();
     build();
   });
   $$('#satLayer button').forEach((b) =>
@@ -135,6 +152,7 @@ export async function initSatellite(ctx) {
     const fresh = await api('/api/gibs').catch(() => null);
     if (fresh && atEnd && fresh.layers.geocolor.latest !== gibs.layers.geocolor.latest) {
       gibs = fresh;
+      syncAvailability();
       build();
     }
   }, 600000);
