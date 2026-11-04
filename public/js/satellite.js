@@ -57,6 +57,17 @@ export async function initSatellite(ctx) {
   }
   syncAvailability();
 
+  // os servidores da NASA às vezes respondem 404 para um tile que existe: tenta de novo até 3 vezes
+  function retryTiles(layer) {
+    layer.on('tileerror', ({ tile }) => {
+      const n = Number(tile.dataset.retry || 0);
+      if (n >= 3) return;
+      tile.dataset.retry = String(n + 1);
+      setTimeout(() => (tile.src = `${tile.src.replace(/\?tentativa=\d+$/, '')}?tentativa=${n + 1}`), 700 * (n + 1));
+    });
+    return layer;
+  }
+
   function tileUrl(key, time) {
     const l = gibs.layers[key];
     return `${gibs.base}/${l.id}/default/${time}/${l.tms}/{z}/{y}/{x}.${l.ext}`;
@@ -72,14 +83,16 @@ export async function initSatellite(ctx) {
     const l = gibs.layers[state.layer];
     const list = times();
     state.layers = list.map((t, i) =>
-      L.tileLayer(tileUrl(state.layer, t), {
-        maxNativeZoom: zoomOf(l.tms),
-        maxZoom: 9,
-        opacity: i === list.length - 1 ? 1 : 0,
-        pane: 'overlay',
-        bounds: [[-85, -180], [85, 180]],
-        crossOrigin: true,
-      }),
+      retryTiles(
+        L.tileLayer(tileUrl(state.layer, t), {
+          maxNativeZoom: zoomOf(l.tms),
+          maxZoom: 9,
+          opacity: i === list.length - 1 ? 1 : 0,
+          pane: 'overlay',
+          bounds: [[-85, -180], [85, 180]],
+          crossOrigin: true,
+        }),
+      ),
     );
     // só a imagem mais recente entra no mapa de imediato; as demais quando o usuário der play/arrastar
     state.layers.at(-1)?.addTo(map);
@@ -142,7 +155,7 @@ export async function initSatellite(ctx) {
     state.rain = null;
     const l = gibs.layers.imerg;
     if (e.target.checked && l)
-      state.rain = L.tileLayer(tileUrl('imerg', l.latest), { maxNativeZoom: zoomOf(l.tms), maxZoom: 9, opacity: 0.8, pane: 'borders' }).addTo(map);
+      state.rain = retryTiles(L.tileLayer(tileUrl('imerg', l.latest), { maxNativeZoom: zoomOf(l.tms), maxZoom: 9, opacity: 0.8, pane: 'borders' })).addTo(map);
   });
 
   build();

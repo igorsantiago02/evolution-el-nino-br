@@ -17,12 +17,16 @@ export const LAYERS = {
 
 const iso = (t) => new Date(t).toISOString().replace('.000Z', 'Z');
 
-/** Tamanho em bytes do tile z3 sobre a América do Sul, ou 0 se o horário não existir (404/erro). */
-async function probe(layer, time) {
+// A NASA publica cada horário aos poucos: o zoom 3 pode existir enquanto o zoom 4 sobre o Brasil ainda tem buracos.
+// Um horário do GOES só vale quando os 4 tiles de zoom 4 que cobrem o Brasil (o zoom inicial do mapa) existem.
+const SUBDAILY_TILES = ['4/8/4', '4/8/5', '4/9/4', '4/9/5'];
+const DAILY_TILES = ['3/4/2'];
+
+async function tileOnce(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
-    const res = await fetch(`${TILE_BASE}/${layer.id}/default/${time}/${layer.tms}/3/4/2.${layer.ext}`, { signal: ctrl.signal });
+    const res = await fetch(url, { signal: ctrl.signal });
     const body = await res.arrayBuffer();
     return res.ok ? body.byteLength : 0;
   } catch {
@@ -30,6 +34,24 @@ async function probe(layer, time) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// os servidores da GIBS nem sempre estão sincronizados: o mesmo tile pode responder 200 e depois 404.
+// Só damos o tile como inexistente depois de 3 tentativas.
+async function tileSize(layer, time, zyx) {
+  const url = `${TILE_BASE}/${layer.id}/default/${time}/${layer.tms}/${zyx}.${layer.ext}`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const size = await tileOnce(attempt ? `${url}?tentativa=${attempt}` : url);
+    if (size > 0) return size;
+    await sleep(300);
+  }
+  return 0;
+}
+
+/** Menor tamanho (bytes) entre os tiles sobre o Brasil; 0 se algum ainda não existir (404/erro). */
+async function probe(layer, time) {
+  const sizes = await Promise.all((layer.subdaily ? SUBDAILY_TILES : DAILY_TILES).map((zyx) => tileSize(layer, time, zyx)));
+  return Math.min(...sizes);
 }
 
 async function latestSubdaily(layer) {
