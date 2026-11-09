@@ -66,6 +66,24 @@ function intensityPosition(v) {
   return ((seg + frac) / 5) * 100;
 }
 
+// a discussão ENSO da NOAA sai na 2ª quinta-feira de cada mês; "issued" vem em inglês ("8 October 2026")
+const MONTHS_EN = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const ddmm = (d) => `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+function secondThursday(y, m) {
+  const first = new Date(Date.UTC(y, m, 1));
+  return new Date(Date.UTC(y, m, 1 + ((4 - first.getUTCDay() + 7) % 7) + 7));
+}
+function bulletinDates(issued) {
+  const m = String(issued || '').match(/^(\d{1,2}) ([A-Za-z]+) (\d{4})$/);
+  const month = m ? MONTHS_EN.indexOf(m[2].toLowerCase()) : -1;
+  if (month < 0) return '';
+  const date = new Date(Date.UTC(+m[3], month, +m[1]));
+  const next = secondThursday(date.getUTCFullYear(), date.getUTCMonth() + 1);
+  const today = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) + 'T00:00:00Z');
+  const nextTxt = next > today ? ` · próximo em ${ddmm(next)}` : next.getTime() === today.getTime() ? ' · próximo sai hoje' : '';
+  return ` <span style="opacity:.7;font-weight:500">· boletim de ${ddmm(date)}${nextTxt}</span>`;
+}
+
 function renderHero({ oni, weekly, daily, enso, currentY0, events }) {
   const dDates = Object.keys(daily).sort();
   const dLast = dDates.at(-1);
@@ -79,7 +97,8 @@ function renderHero({ oni, weekly, daily, enso, currentY0, events }) {
   // status oficial
   const st = (enso?.status || '').trim();
   const pt = ALERTS[st.toLowerCase()] ?? st;
-  $('#ensoAlert').innerHTML = `● NOAA: ${pt}${enso?.issued ? ` <span style="opacity:.7;font-weight:500">· ${enso.issued}</span>` : ''}`;
+  $('#ensoAlert').innerHTML = `● NOAA: ${pt}${bulletinDates(enso?.issued)}`;
+  $('#ensoAlert').title = 'O alerta oficial vem da discussão mensal da NOAA, publicada na 2ª quinta-feira de cada mês. O site busca o boletim novo sozinho.';
   if (/la niña/i.test(st)) $('#ensoAlert').style.cssText = 'background:rgba(79,139,255,.12);color:#a9c6ff;border-color:rgba(79,139,255,.35)';
   else if (/not active/i.test(st)) $('#ensoAlert').style.cssText = 'background:rgba(255,255,255,.06);color:#b6bccb;border-color:#323a4d';
 
