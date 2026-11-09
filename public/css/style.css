@@ -72,8 +72,9 @@ main { max-width: 1320px; margin: 0 auto; padding: 0 28px; }
 /* ---------- hero ---------- */
 .hero { display: grid; grid-template-columns: 1.6fr 1fr; gap: 36px; padding: 48px 0 24px; align-items: start; }
 .eyebrow {
-  display: inline-flex; align-items: center; gap: 8px; margin: 0 0 14px;
-  padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  /* inline-block: no celular o texto quebra a linha normalmente em vez de virar duas colunas */
+  display: inline-block; margin: 0 0 14px; line-height: 1.45;
+  padding: 6px 12px; border-radius: 16px; font-size: 13px; font-weight: 600;
   background: rgba(255, 90, 54, 0.12); color: #ffb39e; border: 1px solid rgba(255, 90, 54, 0.35);
 }
 .hero h1 { font-size: clamp(32px, 4.4vw, 54px); font-weight: 800; line-height: 1.05; }
