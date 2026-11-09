@@ -244,7 +244,8 @@ export function renderComparison(oni, weekly, currentY0, events) {
   const last = oni.at(-1);
   const curK = (last.y - currentY0) * 12 + seasonIndex(last.s);
   const rows = list.map((y) => {
-    const ev = events.find((e) => e.y0 === y);
+    // o El Niño de 2015–16 começou em SON 2014 pelo ONI: vale o evento que começa no ano ou que passa por ele
+    const ev = events.find((e) => e.y0 === y) ?? events.find((e) => e.start.y <= y && e.end.y >= y);
     const series = oniByEvent(oni, y);
     const same = series[curK];
     return { y, ev, same };
