@@ -32,6 +32,7 @@ Para só coletar os dados e sair (útil em cron/CI): `npm run update`.
 | Chuva e temperatura por estado | NASA POWER (MERRA-2), normais 1991–2020 | diária (~3 dias de atraso) | a cada 12 h |
 | Malha dos estados | IBGE API de malhas v3 | — | a cada 30 dias |
 | Imagens de satélite | NASA GIBS (GOES-East ABI, VIIRS NOAA-20, IMERG) | 10 min / diária | a cada 15 min |
+| Avisos meteorológicos | INMET `apiprevmet3.inmet.gov.br/avisos/ativos` | quando emitidos | a cada 30 min |
 | Mapa base | Esri World Dark Gray | — | carregado pelo navegador |
 
 ## Arquitetura
@@ -40,12 +41,12 @@ Para só coletar os dados e sair (útil em cron/CI): `npm run update`.
 server/
   index.js          servidor HTTP (API JSON + arquivos estáticos, gzip)
   scheduler.js      coletas periódicas e estado de cada uma (/api/status)
-  sources/          um módulo por fonte (cpc, crw, brazil, gibs)
+  sources/          um módulo por fonte (cpc, crw, brazil, gibs, inmet)
 data/               cache em disco (JSON); frames/ guarda os mapas diários de TSM
 public/             site (HTML/CSS/JS puro + ECharts, Leaflet e globe.gl via CDN)
 ```
 
-Endpoints: `/api/status`, `/api/oni`, `/api/weekly`, `/api/nino-daily`, `/api/enso-status`, `/api/sst/frames`, `/api/sst/frame/AAAA-MM-DD`, `/api/brazil/geo`, `/api/brazil/climate`, `/api/gibs`.
+Endpoints: `/api/status`, `/api/oni`, `/api/weekly`, `/api/nino-daily`, `/api/enso-status`, `/api/sst/frames`, `/api/sst/frame/AAAA-MM-DD`, `/api/brazil/geo`, `/api/brazil/climate`, `/api/gibs`, `/api/inmet/avisos`.
 
 Os mapas diários de TSM são guardados com resolução de 1° em Int8 (décimos de °C), ~86 KB cada. São mantidos os últimos 90 dias e todo dia 15 de cada mês, sem prazo.
 

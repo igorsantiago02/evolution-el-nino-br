@@ -1,5 +1,5 @@
 // Mapa dos estados do Brasil: influência do El Niño, chuva e temperatura observadas x normal.
-import { $, $$, AXIS, TOOLTIP, fmtDate, fmt1, makeChart, monthPt, signed } from './core.js';
+import { $, $$, AXIS, TOOLTIP, api, fmtDate, fmt1, makeChart, monthPt, signed } from './core.js';
 
 export const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
 // aquecimento de fundo (tendência climática) em relação à normal 1991–2020, descontado da anomalia de temperatura
@@ -79,13 +79,39 @@ function interpret(props, m, windowDays) {
   return parts.join(' ');
 }
 
+// ---------- avisos do INMET ----------
+const SEVERITY_COLOR = { 'Perigo Potencial': '#fffe00', Perigo: '#ff9900', 'Grande Perigo': '#ff2020' };
+const nowBrasilia = () => new Date().toLocaleString('sv-SE', { timeZone: 'America/Sao_Paulo' }).slice(0, 16);
+const dm = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+function alertPeriod(a) {
+  const today = nowBrasilia().slice(0, 10);
+  const [di, hi] = a.inicio.split(' ');
+  const [df, hf] = a.fim.split(' ');
+  if (di <= today && df === today) return `hoje, até ${hf}`;
+  if (di === df) return `${dm(di)}, das ${hi} às ${hf}`;
+  return `de ${dm(di)} ${hi} a ${dm(df)} ${hf}`;
+}
+const alertColor = (a) => SEVERITY_COLOR[a.severidade] || a.cor || '#fffe00';
+
+async function loadAlerts() {
+  try {
+    const data = await api('/api/inmet/avisos');
+    const now = nowBrasilia();
+    return data.alerts.filter((a) => a.fim >= now).sort((a, b) => a.inicio.localeCompare(b.inicio));
+  } catch {
+    return null; // fonte fora do ar: o botão some e o resto do mapa segue normal
+  }
+}
+
 export async function initBrazil(ctx) {
   const { brGeo: geo, climate } = ctx;
-  const state = { metric: 'influence', window: 90, region: '', selected: null, metrics: {} };
+  const state = { metric: 'influence', window: 90, region: '', selected: null, metrics: {}, alertsOn: false };
+  const alerts = await loadAlerts();
+  const alertsOf = (uf) => (alerts || []).filter((a) => a.ufs.includes(uf));
 
   const map = L.map('brMap', { zoomSnap: 0.25, minZoom: 3, maxZoom: 10, attributionControl: true, zoomControl: true, scrollWheelZoom: false });
   L.tileLayer(`${ESRI}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
-    attribution: 'Mapa base: Esri · Malha: IBGE · Clima: NASA POWER',
+    attribution: 'Mapa base: Esri · Malha: IBGE · Clima: NASA POWER · Avisos: INMET',
     maxNativeZoom: 16,
   }).addTo(map);
   map.createPane('labels');
@@ -115,8 +141,9 @@ export async function initBrazil(ctx) {
   const styleOf = (f) => {
     const dim = state.region && REGION_KEY[f.properties.region] !== state.region;
     const sel = state.selected === f.properties.uf;
-    // estado em zoom fica mais transparente para mostrar cidades e rios por baixo
-    return { fillColor: colorOf(f.properties), fillOpacity: dim ? 0.18 : sel ? 0.5 : 0.88, color: sel ? '#ffffff' : '#0b0d14', weight: sel ? 3 : 1.2, opacity: 1 };
+    // estado em zoom fica mais transparente para mostrar cidades e rios por baixo; com avisos ligados, o fundo apaga um pouco
+    const base = state.alertsOn ? 0.45 : 0.88;
+    return { fillColor: colorOf(f.properties), fillOpacity: dim ? 0.18 : sel ? Math.min(0.5, base) : base, color: sel ? '#ffffff' : '#0b0d14', weight: sel ? 3 : 1.2, opacity: 1 };
   };
 
   const geoLayer = L.geoJSON(geo, {
@@ -140,13 +167,56 @@ export async function initBrazil(ctx) {
   }).observe(map.getContainer());
   map.fitBounds(brBounds, { padding: [10, 10] });
 
+  // áreas dos avisos do INMET: só desenho (sem clique), para não atrapalhar a seleção dos estados
+  map.createPane('alerts');
+  map.getPane('alerts').style.zIndex = 640;
+  map.getPane('alerts').style.pointerEvents = 'none';
+  const alertsLayer = L.geoJSON(
+    { type: 'FeatureCollection', features: (alerts || []).filter((a) => a.area).map((a) => ({ type: 'Feature', geometry: a.area, properties: a })) },
+    {
+      pane: 'alerts',
+      interactive: false,
+      style: (f) => ({ color: alertColor(f.properties), weight: 2, dashArray: '6 5', fillColor: alertColor(f.properties), fillOpacity: f.properties.quando === 'hoje' ? 0.3 : 0.12 }),
+    },
+  );
+  const toggle = $('#brAlerts');
+  if (alerts) {
+    const today = alerts.filter((a) => a.quando === 'hoje').length;
+    toggle.classList.remove('hidden');
+    toggle.disabled = !alerts.length;
+    toggle.innerHTML = alerts.length
+      ? `<span class="dot"></span>Avisos<span class="long"> do</span> INMET · ${alerts.length}${today && today < alerts.length ? ` <span class="long" style="color:#b6bccb;font-weight:600">(${today} hoje)</span>` : ''}`
+      : '<span class="dot"></span>Sem avisos<span class="long"> do INMET agora</span>';
+    toggle.title = 'Avisos meteorológicos oficiais em vigor: área cheia = hoje, área clara = próximos dias';
+    toggle.addEventListener('click', () => {
+      state.alertsOn = !state.alertsOn;
+      toggle.setAttribute('aria-pressed', String(state.alertsOn));
+      if (state.alertsOn) alertsLayer.addTo(map);
+      else map.removeLayer(alertsLayer);
+      geoLayer.setStyle(styleOf);
+    });
+  }
+
+  function alertsHtml(uf) {
+    if (!alerts) return '';
+    const list = alertsOf(uf);
+    const items = list
+      .map((a) => `<div class="alert-item" style="--c:${alertColor(a)}">
+        <b>${a.tipo}</b> · ${a.severidade}<br>${alertPeriod(a)} · ${a.municipios[uf]} município${a.municipios[uf] > 1 ? 's' : ''} do estado
+        ${a.riscos.length || a.instrucoes.length ? `<details><summary>Riscos e cuidados</summary>${[...a.riscos, ...a.instrucoes].map((t) => `<p>${t}</p>`).join('')}</details>` : ''}
+      </div>`)
+      .join('');
+    return `<div class="alerts-box"><h4>Avisos do INMET para o estado</h4>${items || '<p class="alerts-none">Nenhum aviso do INMET em vigor para o estado agora.</p>'}</div>`;
+  }
+
   function tooltipHtml(p) {
     const m = state.metrics[p.uf];
     if (!m) return p.name;
+    const n = alertsOf(p.uf).length;
     return `<b style="font-size:14px">${p.name}</b> <span style="color:#7d8598">${p.region}</span><br>
       <span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${m.cat.color};margin-right:6px"></span>${m.cat.label}${m.cat === OPPOSITE ? '' : ` · <b>${Math.max(0, m.influence)}</b>/100`}<br>
       Chuva: <b>${m.informative ? `${signed(m.pct, 0)}%` : 'estação seca'}</b> &nbsp; Temp.: <b>${signed(m.dT)} °C</b><br>
-      <span style="color:#7d8598">Clique para ver detalhes</span>`;
+      ${n ? `<span style="color:#f2d600">⚠ ${n} aviso${n > 1 ? 's' : ''} do INMET</span><br>` : ''}<span style="color:#7d8598">Clique para ver detalhes</span>`;
   }
 
   function legend() {
@@ -245,6 +315,7 @@ export async function initBrazil(ctx) {
       </div>
       <p style="margin:0 0 8px;color:#b6bccb;font-size:14px">${interpret(p, m, state.window)}</p>
       <div class="expect"><b>O que o El Niño costuma causar aqui:</b> ${p.impact} <br><b>Quando:</b> ${p.season}</div>
+      ${alertsHtml(uf)}
       <h4 style="margin:14px 0 2px;font-size:13px">Chuva acumulada no período x normal</h4>
       <div class="state-chart" id="stPrecip"></div>
       <h4 style="margin:10px 0 2px;font-size:13px">Temperatura média diária x normal</h4>

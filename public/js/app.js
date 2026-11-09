@@ -20,8 +20,9 @@ const SOURCES = {
   sst: { url: 'https://coralreefwatch.noaa.gov/product/5km/', what: 'Anomalia diária de temperatura do mar, 5 km, global — base do globo e do Niño 3.4 diário.' },
   brazil: { url: 'https://power.larc.nasa.gov/', what: 'Chuva e temperatura diárias por estado (MERRA-2) + normais 1991–2020; malha estadual do IBGE.' },
   gibs: { url: 'https://nasa-gibs.github.io/gibs-api-docs/', what: 'Imagens GOES-East a cada 10 min, VIIRS diário e chuva IMERG.' },
+  inmet: { url: 'https://avisos.inmet.gov.br/', what: 'Avisos meteorológicos oficiais ativos (baixa umidade, onda de calor, tempestade, chuvas intensas…).' },
 };
-const EVERY = { cpc: 'a cada 6 h', sst: 'a cada 3 h', brazil: 'a cada 12 h', gibs: 'a cada 15 min' };
+const EVERY = { cpc: 'a cada 6 h', sst: 'a cada 3 h', brazil: 'a cada 12 h', gibs: 'a cada 15 min', inmet: 'a cada 30 min' };
 
 async function refreshStatus() {
   try {

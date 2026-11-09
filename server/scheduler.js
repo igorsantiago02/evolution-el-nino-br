@@ -5,6 +5,7 @@ import * as cpc from './sources/cpc.js';
 import * as crw from './sources/crw.js';
 import * as br from './sources/brazil.js';
 import { fetchGibsTimes } from './sources/gibs.js';
+import * as inmet from './sources/inmet.js';
 import { FRAMES_DIR, ROOT, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
 
 const HOUR = 3600e3;
@@ -207,11 +208,19 @@ async function jobGibs() {
   return { geocolor: times.layers.geocolor.latest, quadros: times.layers.geocolor.times.length, indisponiveis: times.unavailable };
 }
 
+// ---------- INMET (avisos) ----------
+async function jobInmet() {
+  const alerts = await inmet.fetchAlerts();
+  await writeJSON('inmet-alerts.json', { fetched: new Date().toISOString(), alerts });
+  return { avisos: alerts.length, hoje: alerts.filter((a) => a.quando === 'hoje').length, tipos: [...new Set(alerts.map((a) => a.tipo))] };
+}
+
 export const JOBS = {
   cpc: { fn: jobCpc, every: 6 * HOUR, label: 'NOAA CPC — ONI, índices semanais e alerta ENSO' },
   sst: { fn: jobSst, every: 3 * HOUR, label: 'NOAA Coral Reef Watch — TSM diária global' },
   brazil: { fn: jobBrazil, every: 12 * HOUR, label: 'NASA POWER + IBGE — chuva e temperatura por estado' },
   gibs: { fn: jobGibs, every: 0.25 * HOUR, label: 'NASA GIBS — imagens de satélite' },
+  inmet: { fn: jobInmet, every: 0.5 * HOUR, label: 'INMET — avisos meteorológicos ativos' },
 };
 
 export async function runAll() {

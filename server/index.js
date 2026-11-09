@@ -49,6 +49,7 @@ const API = {
   '/api/brazil/geo': (req, res) => sendDataFile(req, res, 'br-states.json', 86400),
   '/api/brazil/climate': (req, res) => sendDataFile(req, res, 'br-climate.json', 1800),
   '/api/gibs': (req, res) => sendDataFile(req, res, 'gibs.json', 120),
+  '/api/inmet/avisos': (req, res) => sendDataFile(req, res, 'inmet-alerts.json', 300),
   '/api/sst/frames': async (req, res) => {
     const dates = await listFrames();
     const index = await readJSON('nino-daily.json', {});

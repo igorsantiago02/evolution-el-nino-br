@@ -187,6 +187,7 @@
           <div id="brMap" class="br-map"></div>
           <button class="btn back hidden" id="brBack" type="button">← Brasil inteiro</button>
           <div class="br-legend" id="brLegend"></div>
+          <button class="alerts-toggle hidden" id="brAlerts" type="button" aria-pressed="false"></button>
           <div class="regions" id="brRegions">
             <button type="button" data-r="">Todos</button>
             <button type="button" data-r="N">Norte</button>
@@ -249,6 +250,7 @@
           <li><b>Estados:</b> de 3 a 8 pontos dentro de cada estado (malha IBGE). Chuva e temperatura diárias do NASA POWER (reanálise MERRA-2 com chuva corrigida por satélite), comparadas às normais mensais 1991–2020 do mesmo conjunto de dados (interpoladas por dia).</li>
           <li><b>Índice de influência:</b> chuva → anomalia percentual multiplicada pelo sinal esperado do El Niño no estado (déficit no N/NE, excesso no Sul), saturando em ±60%; temperatura → anomalia em °C, descontado +0,4 °C de aquecimento de fundo (tendência climática desde a normal 1991–2020), saturando em +2,1 °C acima disso. As duas partes são ponderadas pela sensibilidade histórica do estado; estados cujo sinal é só na temperatura (ou que estão em estação seca) recebem um fator de confiança menor e ficam limitados a cerca de 60. O resultado é multiplicado pela intensidade atual (Niño 3.4 / 1,5 °C, limitado a 1). Em estação seca (normal &lt; 30 mm no período) a chuva é ignorada.</li>
           <li><b>Satélite:</b> mosaicos da NASA GIBS: GOES-East ABI GeoColor e banda 13 (10 min), VIIRS NOAA-20 cor real (diário) e chuva IMERG (diário).</li>
+          <li><b>Avisos do INMET:</b> avisos meteorológicos oficiais em vigor (de hoje e dos próximos dias), com a área e os municípios de cada um, como publicados em avisos.inmet.gov.br. Eles mostram o tempo de agora; nem todo aviso é causado pelo El Niño (baixa umidade no sertão em setembro–novembro, por exemplo, é da estação seca), mas o El Niño pode deixar esses episódios mais frequentes ou intensos.</li>
         </ul>
       </details>
     </section>
