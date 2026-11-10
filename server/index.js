@@ -38,7 +38,24 @@ async function sendDataFile(req, res, file, maxAge) {
   }
 }
 
+// ---------- quem está vendo agora ----------
+// Cada aba aberta manda um código aleatório a cada 30 s; conta quem deu sinal nos últimos 75 s.
+// Fica só na memória: sem cookie, sem IP, sem nada gravado em disco.
+const PRESENCE_WINDOW = 75000;
+const PRESENCE_MAX = 50000;
+const presence = new Map();
+function presenceCount(now = Date.now()) {
+  for (const [id, t] of presence) if (now - t > PRESENCE_WINDOW) presence.delete(id);
+  return presence.size;
+}
+setInterval(presenceCount, 30000).unref();
+
 const API = {
+  '/api/presenca': (req, res) => {
+    const id = new URL(req.url, 'http://localhost').searchParams.get('id') || '';
+    if (/^[a-z0-9]{8,32}$/.test(id) && (presence.has(id) || presence.size < PRESENCE_MAX)) presence.set(id, Date.now());
+    send(req, res, 200, JSON.stringify({ agora: presenceCount() }), MIME['.json'], 0);
+  },
   '/healthz': (req, res) => send(req, res, 200, JSON.stringify({ ok: true }), MIME['.json'], 0),
   '/api/status': (req, res) =>
     send(req, res, 200, JSON.stringify({ now: new Date().toISOString(), jobs: status, schedule: Object.fromEntries(Object.entries(JOBS).map(([k, j]) => [k, j.every])) }), MIME['.json'], 0),
