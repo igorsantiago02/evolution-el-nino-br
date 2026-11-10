@@ -1,5 +1,5 @@
 // Imagens de satélite de nuvens (NASA GIBS / GOES-East) com player de animação.
-import { $, $$, api } from './core.js';
+import { $, $$, api, touchFriendlyMap } from './core.js';
 import { ESRI } from './brazil.js';
 
 const zoomOf = (tms) => Number(tms?.match(/Level(\d+)/)?.[1] ?? 6);
@@ -20,6 +20,7 @@ function timeLabel(iso, subdaily) {
 
 export async function initSatellite(ctx) {
   const map = L.map('satMap', { zoomSnap: 0.5, minZoom: 2, maxZoom: 9, worldCopyJump: true, scrollWheelZoom: false }).setView([-15, -55], 4);
+  touchFriendlyMap(map);
   map.getContainer().addEventListener('mouseenter', () => map.scrollWheelZoom.enable());
   map.getContainer().addEventListener('mouseleave', () => map.scrollWheelZoom.disable());
   L.tileLayer(`${ESRI}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {

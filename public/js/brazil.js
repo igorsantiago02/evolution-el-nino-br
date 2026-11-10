@@ -1,5 +1,5 @@
 // Mapa dos estados do Brasil: influência do El Niño, chuva e temperatura observadas x normal.
-import { $, $$, AXIS, TOOLTIP, api, fmtDate, fmt1, makeChart, monthPt, signed } from './core.js';
+import { $, $$, AXIS, TOOLTIP, api, fmtDate, fmt1, makeChart, monthPt, signed, touchFriendlyMap } from './core.js';
 
 export const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
 // aquecimento de fundo (tendência climática) em relação à normal 1991–2020, descontado da anomalia de temperatura
@@ -110,6 +110,7 @@ export async function initBrazil(ctx) {
   const alertsOf = (uf) => (alerts || []).filter((a) => a.ufs.includes(uf));
 
   const map = L.map('brMap', { zoomSnap: 0.25, minZoom: 3, maxZoom: 10, attributionControl: true, zoomControl: true, scrollWheelZoom: false });
+  touchFriendlyMap(map);
   L.tileLayer(`${ESRI}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
     attribution: 'Mapa base: Esri · Malha: IBGE · Clima: NASA POWER · Avisos: INMET',
     maxNativeZoom: 16,

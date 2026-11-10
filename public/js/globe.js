@@ -1,5 +1,5 @@
 // Globo 3D com a anomalia diária de TSM (estilo "mapa de calor" sobre fundo escuro).
-import { $, $$, api, EVENT_COLORS, eventLabel, fmtDate, fmtMonth, signed } from './core.js';
+import { $, $$, api, EVENT_COLORS, eventLabel, fmtDate, fmtMonth, isTouch, signed, touchHint } from './core.js';
 
 // Paleta divergente: azul (frio) → quase preto (normal) → vermelho/laranja/amarelo (quente)
 const STOPS = [
@@ -130,6 +130,13 @@ export class SstGlobe {
       .pointOfView({ lat: -8, lng: -78, altitude: 1.65 });
     const mat = this.globe.globeMaterial();
     mat.shininess = 4;
+    if (isTouch) {
+      // celular: um dedo rola a página (o globo não "prende" a rolagem); dois dedos giram e dão zoom
+      const controls = this.globe.controls();
+      controls.touches = { ONE: -1, TWO: 3 }; // 3 = THREE.TOUCH.DOLLY_ROTATE
+      for (const node of [el, ...el.querySelectorAll('*')]) node.style.touchAction = 'pan-y';
+      touchHint(el, 'Use dois dedos para girar o globo · toque para ver o valor');
+    }
     this.resize();
     new ResizeObserver(() => this.resize()).observe(el);
   }
@@ -299,30 +306,43 @@ export async function initGlobe(ctx) {
   // tooltip ao passar o mouse
   const tip = $('#globeTip');
   const wrap = $('#globeWrap');
+  let tipTimer = null;
+  function showTip(g, clientX, clientY, known) {
+    const rect = g.el.getBoundingClientRect();
+    const coords = known ?? g.globe.toGlobeCoords?.(clientX - rect.left, clientY - rect.top);
+    if (!coords) return (tip.style.display = 'none');
+    const v = g.valueAt(coords.lat, coords.lng);
+    const wr = wrap.getBoundingClientRect();
+    tip.style.display = 'block';
+    // no celular o dedo cobre o ponto: o valor aparece acima do toque, sem sair da caixa do globo
+    const x = isTouch ? Math.min(Math.max(clientX - wr.left - 90, 8), wr.width - 200) : clientX - wr.left + 16;
+    const y = isTouch ? Math.max(clientY - wr.top - 76, 8) : clientY - wr.top + 16;
+    tip.style.left = `${x}px`;
+    tip.style.top = `${y}px`;
+    const lat = `${Math.abs(coords.lat).toFixed(1)}°${coords.lat >= 0 ? 'N' : 'S'}`;
+    const lng = `${Math.abs(coords.lng).toFixed(1)}°${coords.lng >= 0 ? 'L' : 'O'}`;
+    tip.innerHTML =
+      v == null
+        ? `<span style="color:#7d8598">${lat}, ${lng} · terra/gelo</span>`
+        : `<b style="color:${colorFor(v)}">${signed(v)} °C</b> <span style="color:#b6bccb">em relação ao normal</span><br><span style="color:#7d8598">${lat}, ${lng}</span>`;
+  }
   function bindHover(g) {
     let pending = false;
     g.el.addEventListener('mousemove', (e) => {
-      if (pending) return;
+      if (isTouch || pending) return;
       pending = true;
       requestAnimationFrame(() => {
         pending = false;
-        const rect = g.el.getBoundingClientRect();
-        const coords = g.globe.toGlobeCoords?.(e.clientX - rect.left, e.clientY - rect.top);
-        if (!coords) return (tip.style.display = 'none');
-        const v = g.valueAt(coords.lat, coords.lng);
-        const wr = wrap.getBoundingClientRect();
-        tip.style.display = 'block';
-        tip.style.left = `${e.clientX - wr.left + 16}px`;
-        tip.style.top = `${e.clientY - wr.top + 16}px`;
-        const lat = `${Math.abs(coords.lat).toFixed(1)}°${coords.lat >= 0 ? 'N' : 'S'}`;
-        const lng = `${Math.abs(coords.lng).toFixed(1)}°${coords.lng >= 0 ? 'L' : 'O'}`;
-        tip.innerHTML =
-          v == null
-            ? `<span style="color:#7d8598">${lat}, ${lng} · terra/gelo</span>`
-            : `<b style="color:${colorFor(v)}">${signed(v)} °C</b> <span style="color:#b6bccb">em relação ao normal</span><br><span style="color:#7d8598">${lat}, ${lng}</span>`;
+        showTip(g, e.clientX, e.clientY);
       });
     });
-    g.el.addEventListener('mouseleave', () => (tip.style.display = 'none'));
+    g.el.addEventListener('mouseleave', () => !isTouch && (tip.style.display = 'none'));
+    // toque (celular) ou clique: mostra o valor do ponto por alguns segundos
+    g.globe.onGlobeClick(({ lat, lng }, e) => {
+      showTip(g, e?.clientX ?? 0, e?.clientY ?? 0, { lat, lng });
+      clearTimeout(tipTimer);
+      if (isTouch) tipTimer = setTimeout(() => (tip.style.display = 'none'), 4000);
+    });
   }
   bindHover(globeA);
 

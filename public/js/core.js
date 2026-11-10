@@ -128,3 +128,37 @@ export function intensityBands(maxY = 6) {
     ]),
   };
 }
+
+// ---------- toque no celular ----------
+/** Tela de toque (celular/tablet): um dedo rola a página, dois dedos mexem no globo e nos mapas. */
+export const isTouch = matchMedia('(pointer: coarse)').matches;
+
+/** Aviso "use dois dedos" quando a pessoa arrasta um dedo sobre um globo ou mapa. */
+export function touchHint(el, text) {
+  if (!isTouch) return;
+  const hint = document.createElement('div');
+  hint.className = 'touch-hint';
+  hint.innerHTML = `<span>✌️ ${text}</span>`;
+  el.append(hint);
+  let timer = null;
+  let startY = 0;
+  el.addEventListener('touchstart', (e) => (startY = e.touches[0]?.clientY ?? 0), { passive: true });
+  el.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches.length !== 1 || Math.abs((e.touches[0]?.clientY ?? 0) - startY) < 6) return;
+      hint.classList.add('show');
+      clearTimeout(timer);
+      timer = setTimeout(() => hint.classList.remove('show'), 1400);
+    },
+    { passive: true },
+  );
+  el.addEventListener('touchstart', (e) => e.touches.length > 1 && hint.classList.remove('show'), { passive: true });
+}
+
+/** Leaflet no celular: um dedo rola a página; dois dedos movem e dão zoom (pinça). */
+export function touchFriendlyMap(map) {
+  if (!isTouch) return;
+  map.dragging.disable();
+  touchHint(map.getContainer(), 'Use dois dedos para mover o mapa');
+}
