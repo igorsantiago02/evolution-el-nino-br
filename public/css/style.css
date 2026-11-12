@@ -458,4 +458,5 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 26px; }
 .rio-vs { margin-top: 4px; font-size: 13px; font-weight: 600; }
 .rio-vs.low { color: #ff8a6a; }
 .rio-vs.high { color: #4fb3bf; }
+.rio-vs2 { margin-top: 2px; font-size: 12.5px; color: var(--text-3); }
 .rio-chart { height: 170px; margin-top: 8px; }

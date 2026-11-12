@@ -16,10 +16,12 @@ function card(st, i) {
     ref23 == null || !last
       ? ''
       : `<div class="rio-vs ${last.value < ref23 ? 'low' : 'high'}">${diffM(last.value - ref23)} em relação ao mesmo dia de 2023 ${last.value < ref23 ? '(mais baixo que na seca recorde)' : ''}</div>`;
+  const refLast = last ? valueOn(st.lastYear, last.day) : null;
+  const vsLast = refLast == null || !last ? '' : `<div class="rio-vs2">${diffM(last.value - refLast)} em relação ao mesmo dia do ano passado</div>`;
   return `<article class="rio-card">
     <div class="rio-head"><h3>${name}</h3><span>${st.region}${st.ana?.uf ? ` · ${st.ana.uf}` : ''}</span></div>
     <div class="rio-now"><b>${fmtM(last?.value)}</b><span>${last ? `em ${fmtDate(last.day)}` : 'sem leitura recente'}${week != null && last ? ` · ${diffM(last.value - week)} em 7 dias` : ''}</span></div>
-    ${vs23}
+    ${vs23}${vsLast}
     <div class="rio-chart" id="rioChart${i}"></div>
   </article>`;
 }

@@ -26,7 +26,13 @@ let tokenAt = 0;
 async function request(path, params, headers = {}) {
   const url = new URL(`${BASE}/${path}`);
   for (const [k, v] of Object.entries(params || {})) if (v != null) url.searchParams.set(k, String(v));
-  const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json', ...headers }, signal: AbortSignal.timeout(60000) });
+  let res;
+  // o servidor da ANA às vezes demora e devolve 502/503/504: tenta de novo até 3 vezes
+  for (let attempt = 0; ; attempt++) {
+    res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json', ...headers }, signal: AbortSignal.timeout(60000) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e.message) }));
+    if (![0, 502, 503, 504].includes(res.status) || attempt >= 2) break;
+    await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
+  }
   const text = await res.text();
   let body = null;
   try {
@@ -104,24 +110,33 @@ async function inventory(code) {
   };
 }
 
-/** Cota média de cada dia (cm → m quando a ANA manda em cm) nos últimos 30 dias, das estações telemétricas. */
-async function recentDaily(code) {
-  const today = new Date().toISOString().slice(0, 10);
-  const items = await api('HidroinfoanaSerieTelemetricaAdotada/v1', {
-    'Código da Estação': code,
-    'Tipo Filtro Data': 'DATA_LEITURA',
-    'Data de Busca (yyyy-MM-dd)': today,
-    'Range Intervalo de busca': 'DIAS_30',
-  });
+const addDaysIso = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+/**
+ * Cota média de cada dia (em cm) das estações telemétricas entre start e end.
+ * A API devolve no máximo 30 dias por pedido, então busca em blocos de 30 dias de trás para frente.
+ */
+async function telemetricDaily(code, start, end) {
   const byDay = {};
-  for (const it of items) {
-    const day = isoDay(pick(it, /data_?hora_?medicao|data_?hora|^data/i));
-    const v = num(pick(it, /^cota_?adotada$|^cota$|cota/i));
-    if (!day || v == null) continue;
-    (byDay[day] ??= []).push(v);
+  let sampleKeys = [];
+  for (let d = end; d >= start; d = addDaysIso(d, -30)) {
+    const items = await api('HidroinfoanaSerieTelemetricaAdotada/v1', {
+      'Código da Estação': code,
+      'Tipo Filtro Data': 'DATA_LEITURA',
+      'Data de Busca (yyyy-MM-dd)': d,
+      'Range Intervalo de busca': 'DIAS_30',
+    });
+    if (!sampleKeys.length && items[0]) sampleKeys = Object.keys(items[0]).slice(0, 25);
+    for (const it of items) {
+      const day = isoDay(pick(it, /data_?hora_?medicao|data_?hora|^data/i));
+      const v = num(pick(it, /^cota_?adotada$|^cota$|cota/i));
+      if (!day || v == null || day < start || day > end) continue;
+      (byDay[day] ??= []).push(v);
+    }
   }
-  const days = Object.keys(byDay).sort();
-  return { days: days.map((d) => [d, byDay[d].reduce((a, b) => a + b, 0) / byDay[d].length]), sampleKeys: items[0] ? Object.keys(items[0]).slice(0, 25) : [] };
+  const days = {};
+  for (const [d, vals] of Object.entries(byDay)) days[d] = vals.reduce((a, b) => a + b, 0) / vals.length;
+  return { days, sampleKeys };
 }
 
 /** Cotas diárias das estações convencionais num período (registros mensais com colunas Cota01…Cota31). */
@@ -164,14 +179,20 @@ export async function fetchRivers() {
   for (const st of STATIONS) {
     try {
       const inv = await inventory(st.code).catch((e) => (problems.push(`${st.code} inventário: ${e.message}`), null));
-      const recent = await recentDaily(st.code);
-      // histórico dos últimos 120 dias e do mesmo período em 2023 e no ano anterior
-      const ref2023 = await history(st.code, shift(from, y - 2023), shift(to, y - 2023)).catch((e) => (problems.push(`${st.code} 2023: ${e.message}`), { days: {} }));
-      const refLast = await history(st.code, shift(from, 1), shift(to, 1)).catch(() => ({ days: {} }));
+      // um período: convencional (régua lida à mão, consistida) e, se vier incompleta, completa com a telemétrica
+      const period = async (start, end) => {
+        const conv = await history(st.code, start, end).catch(() => ({ days: {}, sampleKeys: [] }));
+        if (Object.keys(conv.days).length >= 90) return conv;
+        const tele = await telemetricDaily(st.code, start, end).catch(() => ({ days: {}, sampleKeys: [] }));
+        return { days: { ...tele.days, ...conv.days }, sampleKeys: conv.sampleKeys.length ? conv.sampleKeys : tele.sampleKeys };
+      };
+      const recent = await telemetricDaily(st.code, from, to);
       const conv = await history(st.code, from, to).catch(() => ({ days: {} }));
-      // série recente: telemétrica (mais atual) completada pela convencional
-      const series = { ...conv.days };
-      for (const [d, v] of recent.days) series[d] = v;
+      // mesmo período em 2023 (seca recorde) e no ano anterior
+      const ref2023 = await period(shift(from, y - 2023), shift(to, y - 2023)).catch((e) => (problems.push(`${st.code} 2023: ${e.message}`), { days: {} }));
+      const refLast = await period(shift(from, 1), shift(to, 1)).catch(() => ({ days: {} }));
+      // série recente: convencional completada pela telemétrica (que é a mais atual)
+      const series = { ...conv.days, ...recent.days };
       const days = Object.keys(series).sort();
       const last = days.at(-1);
       out.push({
