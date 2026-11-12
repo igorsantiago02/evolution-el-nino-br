@@ -6,12 +6,24 @@ const m = (cm) => (cm == null ? null : cm / 100); // a ANA mede a cota em centí
 const fmtM = (cm) => (cm == null ? '—' : `${(cm / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`);
 const diffM = (cm) => `${cm > 0 ? '+' : cm < 0 ? '−' : ''}${Math.abs(cm / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
 const valueOn = (series, day) => series.find(([d]) => d === day)?.[1] ?? null;
+// a ANA cadastra nomes em maiúsculas: "RIO SOLIMÕES-AMAZONAS" → "Rio Solimões-Amazonas"
+const SMALL = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+const title = (s) => String(s).toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (m0, sep, ch) => sep + ch.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, (w) => (SMALL.has(w.toLowerCase()) ? w.toLowerCase() : w));
+// leitura isolada muito fora dos vizinhos (sensor com defeito) sai do gráfico: mais de 1 m de diferença para os dois lados
+function clean(series) {
+  return series.filter(([, v], i) => {
+    const a = series[i - 1]?.[1];
+    const b = series[i + 1]?.[1];
+    return a == null || b == null || !(Math.abs(v - a) > 100 && Math.abs(v - b) > 100);
+  });
+}
 
 function card(st, i) {
   const last = st.last;
   const week = st.series.length > 7 ? st.series.at(-8)?.[1] : null;
   const ref23 = last ? valueOn(st.y2023, last.day) : null;
-  const name = st.ana?.rio && st.ana?.municipio ? `${st.ana.rio} em ${st.ana.municipio}` : st.label;
+  const name = st.ana?.rio && st.ana?.municipio ? `${title(st.ana.rio)} em ${title(st.ana.municipio)}` : st.label;
+  const stale = last && Date.now() - Date.parse(`${last.day}T12:00:00Z`) > 4 * 86400000 ? ' · <span style="color:#ffd23a">última leitura antiga</span>' : '';
   const vs23 =
     ref23 == null || !last
       ? ''
@@ -20,7 +32,7 @@ function card(st, i) {
   const vsLast = refLast == null || !last ? '' : `<div class="rio-vs2">${diffM(last.value - refLast)} em relação ao mesmo dia do ano passado</div>`;
   return `<article class="rio-card">
     <div class="rio-head"><h3>${name}</h3><span>${st.region}${st.ana?.uf ? ` · ${st.ana.uf}` : ''}</span></div>
-    <div class="rio-now"><b>${fmtM(last?.value)}</b><span>${last ? `em ${fmtDate(last.day)}` : 'sem leitura recente'}${week != null && last ? ` · ${diffM(last.value - week)} em 7 dias` : ''}</span></div>
+    <div class="rio-now"><b>${fmtM(last?.value)}</b><span>${last ? `em ${fmtDate(last.day)}` : 'sem leitura recente'}${week != null && last ? ` · ${diffM(last.value - week)} em 7 dias` : ''}${stale}</span></div>
     ${vs23}${vsLast}
     <div class="rio-chart" id="rioChart${i}"></div>
   </article>`;
@@ -34,7 +46,7 @@ function chart(el, st) {
     tooltip: { ...TOOLTIP, trigger: 'axis', valueFormatter: (v) => (v == null ? '—' : `${v.toFixed(2).replace('.', ',')} m`) },
     xAxis: { type: 'time', ...AXIS, axisLabel: { ...AXIS.axisLabel, hideOverlap: true, formatter: (v) => { const d = new Date(v); return `${d.getUTCDate()} ${monthPt(d.getUTCMonth())}`; } } },
     yAxis: { type: 'value', scale: true, ...AXIS, name: 'm', nameTextStyle: { color: '#7d8598' } },
-    series: [line('Agora', st.series, '#ff8a1f', { width: 3 }), line('2023 (seca recorde)', st.y2023, '#ff5a7a', { type: 'dashed' }), line('Ano passado', st.lastYear, '#7d8598', { type: 'dotted' })],
+    series: [line('Agora', clean(st.series), '#ff8a1f', { width: 3 }), line('2023 (seca recorde)', clean(st.y2023), '#ff5a7a', { type: 'dashed' }), line('Ano passado', clean(st.lastYear), '#7d8598', { type: 'dotted' })],
   });
 }
 
