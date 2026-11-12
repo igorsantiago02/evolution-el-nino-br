@@ -162,6 +162,18 @@ async function jobBrazil(report) {
     await writeJSON('br-states.json', geo);
   }
 
+  // perfis (o que o El Niño costuma causar em cada estado) vêm sempre do código, não da malha guardada em disco:
+  // assim um ajuste de perfil vale na próxima coleta, sem esperar a malha ser renovada (30 dias)
+  let profilesChanged = false;
+  for (const f of geo.features) {
+    const prof = br.PROFILES[f.properties.uf];
+    if (prof && Object.entries(prof).some(([k, v]) => f.properties[k] !== v)) {
+      Object.assign(f.properties, prof);
+      profilesChanged = true;
+    }
+  }
+  if (profilesChanged) await writeJSON('br-states.json', geo);
+
   const points = geo.features.flatMap((f) => f.properties.points.map((p) => ({ uf: f.properties.uf, lon: p[0], lat: p[1], key: `${p[1]},${p[0]}` })));
   const clim = await readJSON('power-clim.json', {});
   const needClim = points.filter((p) => !clim[p.key]);

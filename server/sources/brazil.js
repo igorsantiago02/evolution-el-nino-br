@@ -29,7 +29,9 @@ export const PROFILES = {
   SE: { pSign: -1, pSens: 0.5, tSens: 0.7, impact: 'Tendência de redução das chuvas no semiárido sergipano.', season: 'Mais sensível de março a julho.' },
   BA: { pSign: -1, pSens: 0.6, tSens: 0.8, impact: 'Seca no norte e no semiárido baiano; no sul do estado o sinal é fraco.', season: 'Mais sensível de novembro a abril.' },
   MT: { pSign: 0, pSens: 0.3, tSens: 1, impact: 'Calor acima da média e chuvas irregulares no início da safra; sinal na chuva é fraco.', season: 'Mais sensível de setembro a dezembro.' },
-  MS: { pSign: 1, pSens: 0.4, tSens: 0.9, impact: 'Sul do estado tende a ter mais chuva; temperaturas acima da média.', season: 'Mais sensível na primavera (setembro a dezembro).' },
+  // MS é transição entre o Centro-Oeste (calor, chuva irregular) e o Sul (mais chuva, só no extremo sul): no estado
+  // como um todo o sinal confiável é o calor, por isso a chuva não entra no índice
+  MS: { pSign: 0, pSens: 0.3, tSens: 1, impact: 'Temperaturas acima da média e chuva irregular; só o extremo sul do estado tende a ter mais chuva na primavera.', season: 'Mais sensível de setembro a dezembro.' },
   GO: { pSign: 0, pSens: 0.3, tSens: 1, impact: 'Temperaturas acima da média e ondas de calor; sinal na chuva é fraco.', season: 'Mais sensível de setembro a dezembro.' },
   DF: { pSign: 0, pSens: 0.3, tSens: 1, impact: 'Calor acima da média e baixa umidade prolongada.', season: 'Mais sensível de agosto a outubro.' },
   MG: { pSign: 0, pSens: 0.3, tSens: 1, impact: 'Ondas de calor mais frequentes; chuva sem sinal robusto (norte de MG tende a secar).', season: 'Mais sensível de setembro a dezembro.' },
