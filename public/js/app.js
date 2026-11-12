@@ -27,6 +27,7 @@ const EVERY = { cpc: 'a cada 6 h', sst: 'a cada 3 h', brazil: 'a cada 12 h', gib
 // ---------- aviso de dados novos para quem deixou a aba aberta ----------
 // A página desenha os cartões uma vez; se o servidor coletar dado novo (boletim, semana, dia), avisa para atualizar.
 let dataSignature = null;
+let statusFailures = 0;
 function signatureOf(jobs) {
   const pick = (j, keys) => keys.map((k) => j?.info?.[k] ?? null);
   return JSON.stringify([
@@ -74,9 +75,13 @@ async function refreshStatus() {
         </div>`;
       })
       .join('');
+    statusFailures = 0;
   } catch {
-    $('#liveText').textContent = 'Servidor indisponível';
-    $('#liveBadge').className = 'live err';
+    // a cada publicação o servidor reinicia por alguns segundos: só avisa erro se continuar fora
+    statusFailures++;
+    $('#liveText').textContent = statusFailures < 3 ? 'Reconectando…' : 'Servidor indisponível';
+    $('#liveBadge').className = `live ${statusFailures < 3 ? 'busy' : 'err'}`;
+    if (statusFailures < 3) setTimeout(refreshStatus, 15000);
   }
 }
 

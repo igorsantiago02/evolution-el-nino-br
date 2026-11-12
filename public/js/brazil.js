@@ -73,7 +73,44 @@ export function computeMetrics(climate, props, windowDays, enso) {
   let cat = combined < -0.15 && ensoFactor > 0 && pScore != null && pScore < 0 ? OPPOSITE : CATS.find((c) => influence >= c.min);
   // sem sinal porque é época seca num estado em que o El Niño age sobretudo na chuva (ex.: Ceará fora da quadra chuvosa)
   if (cat.key === 'none' && !informative && props.pSign !== 0 && props.pSens >= 0.5) cat = OFFSEASON;
-  return { P, PN, pct, informative, dT, pScore, tScore, combined, influence, cat, from, to: n - 1 };
+  // pontos de cada parte (somam a nota): usados no quadro "Por que essa nota"
+  const scale = wP + wT ? (100 * ensoFactor * confidence) / (wP + wT) : 0;
+  const parts = {
+    rain: pScore == null ? null : Math.round(pScore * wP * scale),
+    temp: tScore == null ? null : Math.round(tScore * wT * scale),
+    baseline,
+  };
+  return { P, PN, pct, informative, dT, pScore, tScore, combined, influence, cat, from, to: n - 1, parts };
+}
+
+/** Quadro "Por que essa nota": quantos pontos a chuva e a temperatura deram, e por que algo não entrou. */
+function whyScore(p, m) {
+  if (!m.parts) return '';
+  // com o mapa em 7 dias (Chuva/Temperatura), a nota vem do índice de 30 dias: explica com os valores de 30 dias
+  const v = { pct: m.parts.pct ?? m.pct, dT: m.parts.dT ?? m.dT, PN: m.parts.PN ?? m.PN };
+  const pts = (n) => `<b class="${n > 0 ? 'pos' : n < 0 ? 'neg' : ''}">${n > 0 ? '+' : ''}${n} ${Math.abs(n) === 1 ? 'pt' : 'pts'}</b>`;
+  const row = (label, value, note) => `<div class="why-row"><span class="why-l">${label}</span><span class="why-v">${value}</span><span class="why-n">${note}</span></div>`;
+  let rain;
+  if (m.parts.rain != null) {
+    const dir = m.parts.rain > 0 ? 'na direção do El Niño' : m.parts.rain < 0 ? 'ao contrário do El Niño' : 'perto do normal';
+    rain = row('Chuva', pts(m.parts.rain), `${signed(v.pct, 0)}%, ${dir}${p.pSens < 0.5 ? ' · peso pequeno: aqui o efeito do El Niño na chuva é fraco' : ''}`);
+  } else if (!p.pSign) rain = row('Chuva', '<b>não entra</b>', 'aqui o El Niño não tem um efeito confiável na chuva');
+  else rain = row('Chuva', '<b>não entra</b>', `época seca (normal de só ${Math.round(v.PN)} mm no período): não dá para medir`);
+  let temp;
+  if (m.parts.temp != null) {
+    const above = v.dT - m.parts.baseline;
+    const note = above > 1 ? 'calor bem acima do esperado' : above > 0.1 ? 'um pouco acima do esperado' : above < -0.1 ? 'abaixo do esperado' : 'perto do esperado';
+    temp = row('Temperatura', pts(m.parts.temp), `${signed(v.dT)} °C, ${note} (desconta +${fmt1(m.parts.baseline)} °C de aquecimento de fundo; a nota máxima vem com uns +${fmt1(m.parts.baseline + 2.1)} °C)`);
+  } else if (v.dT == null) temp = row('Temperatura', '<b>não entra</b>', 'sem dado no período');
+  else
+    temp = row(
+      'Temperatura',
+      '<b>não entra</b>',
+      `${signed(v.dT)} °C, ${v.dT < 0 ? 'mais frio que o normal' : 'abaixo do aquecimento de fundo esperado'}, junto com chuva acima do normal: aqui a própria chuva do El Niño deixa os dias mais frescos, então não desconta`,
+    );
+  const total = noScore(m) ? '—' : `${Math.max(0, m.influence)} de 100`;
+  return `<div class="why"><div class="why-h">Por que essa nota?${m.parts.window ? ` <small>(índice de ${m.parts.window} dias)</small>` : ''} <span>${total}</span></div>${rain}${temp}
+    <div class="why-f">A soma é ajustada pela intensidade atual do El Niño e pela confiança do sinal no estado. Abaixo de 20 = sem sinal claro; 20 = sinais iniciais; 40 = moderada; 65 = forte.</div></div>`;
 }
 
 function interpret(props, m, windowDays) {
@@ -288,7 +325,7 @@ export async function initBrazil(ctx) {
       // em Influência com 7 dias, tudo usa a semana
       if (m && state.window < 30 && state.metric !== 'influence') {
         const base = computeMetrics(climate, f.properties, 30, ctx.ensoNow);
-        Object.assign(m, { influence: base.influence, cat: base.cat, combined: base.combined });
+        Object.assign(m, { influence: base.influence, cat: base.cat, combined: base.combined, parts: { ...base.parts, window: 30, pct: base.pct, dT: base.dT, PN: base.PN } });
       }
       state.metrics[f.properties.uf] = m;
     }
@@ -343,6 +380,7 @@ export async function initBrazil(ctx) {
         <div class="metric"><div class="label">Influência</div><div class="value">${noScore(m) ? '—' : Math.max(0, m.influence)}</div><div class="hint">de 0 a 100</div></div>
       </div>
       <p style="margin:0 0 8px;color:#b6bccb;font-size:14px">${interpret(p, m, state.window)}</p>
+      ${whyScore(p, m)}
       <div class="expect"><b>O que o El Niño costuma causar aqui:</b> ${p.impact} <br><b>Quando:</b> ${p.season}</div>
       ${alertsHtml(uf)}
       <h4 style="margin:14px 0 2px;font-size:13px">Chuva acumulada no período x normal</h4>
