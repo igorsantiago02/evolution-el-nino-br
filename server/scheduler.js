@@ -227,7 +227,33 @@ export async function runAll() {
   await Promise.all(Object.entries(JOBS).map(([name, j]) => runJob(name, j.fn)));
 }
 
+// ---------- dia do boletim ENSO da NOAA ----------
+// A discussão ENSO sai na 2ª quinta-feira do mês, por volta das 9h de Washington (≈ 11h de Brasília).
+// Nesse dia, das 13h às 21h UTC, a coleta da NOAA roda a cada 15 min até o boletim novo aparecer.
+const MONTHS_EN = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+export function secondThursday(year, month) {
+  const first = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  return new Date(Date.UTC(year, month, 1 + ((4 - first + 7) % 7) + 7));
+}
+function issuedDate(text) {
+  const m = String(text || '').match(/^(\d{1,2}) ([A-Za-z]+) (\d{4})$/);
+  const month = m ? MONTHS_EN.indexOf(m[2].toLowerCase()) : -1;
+  return month < 0 ? null : new Date(Date.UTC(+m[3], month, +m[1]));
+}
+export function bulletinPending(now, issued) {
+  const day = secondThursday(now.getUTCFullYear(), now.getUTCMonth());
+  const hour = now.getUTCHours();
+  const isDay = now.toISOString().slice(0, 10) === day.toISOString().slice(0, 10);
+  const last = issuedDate(issued);
+  return isDay && hour >= 13 && hour < 21 && !(last && last >= day);
+}
+async function watchBulletin() {
+  const enso = await readJSON('enso-status.json', {});
+  if (bulletinPending(new Date(), enso.issued)) await runJob('cpc', JOBS.cpc.fn);
+}
+
 export async function startScheduler() {
+  setInterval(() => watchBulletin().catch(() => {}), 15 * 60000).unref?.();
   Object.assign(status, await readJSON('status.json', {}));
   for (const s of Object.values(status)) s.running = false;
   for (const [name, job] of Object.entries(JOBS)) {
