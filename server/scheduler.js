@@ -253,10 +253,19 @@ async function jobGibs() {
 async function jobRivers() {
   if (!ana.hasLogin()) return { aguardando: 'login da ANA (ANA_IDENTIFICADOR e ANA_SENHA no painel do Render)' };
   const { stations, problems } = await ana.fetchRivers();
-  const ok = stations.filter((s) => s.last);
-  if (!ok.length) throw new Error(`ANA: nenhuma estação com dado (${problems.slice(0, 2).join(' · ') || 'sem detalhe'}) · login: ${JSON.stringify(ana.loginInfo)}`);
-  await writeJSON('rivers.json', { fetched: new Date().toISOString(), stations });
-  return { estacoes: `${ok.length} de ${ana.STATIONS.length}`, problemas: problems.slice(0, 4), login: ana.loginInfo };
+  // o servidor da ANA às vezes falha no meio da coleta: estação que falhou mantém a última leitura boa
+  const previous = await readJSON('rivers.json', { stations: [] });
+  const fresh = Object.fromEntries(stations.filter((s) => s.last).map((s) => [s.code, s]));
+  const old = Object.fromEntries((previous.stations || []).filter((s) => s.last).map((s) => [s.code, s]));
+  const merged = ana.STATIONS.map((st) => fresh[st.code] ?? (old[st.code] ? { ...old[st.code], stale: true } : null)).filter(Boolean);
+  if (!merged.length) throw new Error(`ANA: nenhuma estação com dado (${problems.slice(0, 2).join(' · ') || 'sem detalhe'}) · login: ${JSON.stringify(ana.loginInfo)}`);
+  await writeJSON('rivers.json', { fetched: new Date().toISOString(), stations: merged });
+  return {
+    estacoes: `${Object.keys(fresh).length} de ${ana.STATIONS.length} atualizadas agora`,
+    mantidas: merged.filter((s) => s.stale).map((s) => s.code),
+    problemas: problems.slice(0, 4),
+    login: ana.loginInfo,
+  };
 }
 
 // ---------- INMET (avisos) ----------
