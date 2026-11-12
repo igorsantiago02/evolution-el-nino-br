@@ -445,3 +445,17 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 26px; }
 .why-v b.neg { color: #8fb5ff; }
 .why-f { margin-top: 6px; font-size: 12px; color: var(--text-3); }
 @media (max-width: 480px) { .why-row { grid-template-columns: 82px 70px 1fr; } }
+
+/* ---------- rios ---------- */
+.rio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.rio-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+.rio-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.rio-head h3 { font-size: 16px; }
+.rio-head span { color: var(--text-3); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.rio-now { margin-top: 8px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.rio-now b { font-size: 30px; font-weight: 800; }
+.rio-now span { color: var(--text-3); font-size: 13px; }
+.rio-vs { margin-top: 4px; font-size: 13px; font-weight: 600; }
+.rio-vs.low { color: #ff8a6a; }
+.rio-vs.high { color: #4fb3bf; }
+.rio-chart { height: 170px; margin-top: 8px; }

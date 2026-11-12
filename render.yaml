@@ -13,6 +13,11 @@ services:
         value: "22"
       - key: DATA_DIR
         value: /var/data
+      # login da API HidroWeb da ANA (rios): o valor é preenchido só no painel do Render, nunca aqui
+      - key: ANA_IDENTIFICADOR
+        sync: false
+      - key: ANA_SENHA
+        sync: false
     disk:
       name: dados
       mountPath: /var/data

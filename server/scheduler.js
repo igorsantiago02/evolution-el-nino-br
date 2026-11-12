@@ -7,6 +7,7 @@ import * as br from './sources/brazil.js';
 import { fetchGibsTimes } from './sources/gibs.js';
 import * as inmet from './sources/inmet.js';
 import * as samet from './sources/samet.js';
+import * as ana from './sources/ana.js';
 import { FRAMES_DIR, ROOT, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
 
 const HOUR = 3600e3;
@@ -248,6 +249,16 @@ async function jobGibs() {
   return { geocolor: times.layers.geocolor.latest, quadros: times.layers.geocolor.times.length, indisponiveis: times.unavailable };
 }
 
+// ---------- ANA (nível dos rios) ----------
+async function jobRivers() {
+  if (!ana.hasLogin()) return { aguardando: 'login da ANA (ANA_IDENTIFICADOR e ANA_SENHA no painel do Render)' };
+  const { stations, problems } = await ana.fetchRivers();
+  const ok = stations.filter((s) => s.last);
+  if (!ok.length) throw new Error(`ANA: nenhuma estação com dado (${problems.slice(0, 3).join(' · ') || 'sem detalhe'})`);
+  await writeJSON('rivers.json', { fetched: new Date().toISOString(), stations });
+  return { estacoes: `${ok.length} de ${ana.STATIONS.length}`, problemas: problems.slice(0, 4) };
+}
+
 // ---------- INMET (avisos) ----------
 async function jobInmet() {
   const alerts = await inmet.fetchAlerts();
@@ -261,6 +272,7 @@ export const JOBS = {
   brazil: { fn: jobBrazil, every: 12 * HOUR, label: 'SAMeT/CPTEC + NASA POWER + IBGE — temperatura e chuva por estado' },
   gibs: { fn: jobGibs, every: 0.25 * HOUR, label: 'NASA GIBS — imagens de satélite' },
   inmet: { fn: jobInmet, every: 0.5 * HOUR, label: 'INMET — avisos meteorológicos ativos' },
+  rios: { fn: jobRivers, every: 6 * HOUR, label: 'ANA — nível dos rios do Norte e do Nordeste' },
 };
 
 export async function runAll() {

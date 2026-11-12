@@ -21,8 +21,9 @@ const SOURCES = {
   brazil: { url: 'https://ftp.cptec.inpe.br/modelos/tempo/SAMeT/', what: 'Temperatura diária por estado do SAMeT/CPTEC-INPE (estações, ~5 km, normal 2000–2023); chuva do NASA POWER (MERRA-2, normal 1991–2020); malha estadual do IBGE.' },
   gibs: { url: 'https://nasa-gibs.github.io/gibs-api-docs/', what: 'Imagens GOES-East a cada 10 min, VIIRS diário e chuva IMERG.' },
   inmet: { url: 'https://avisos.inmet.gov.br/', what: 'Avisos meteorológicos oficiais ativos (baixa umidade, onda de calor, tempestade, chuvas intensas…).' },
+  rios: { url: 'https://www.snirh.gov.br/hidroweb/', what: 'Nível dos principais rios do Norte e do Nordeste (estações telemétricas e convencionais da ANA).' },
 };
-const EVERY = { cpc: 'a cada 6 h', sst: 'a cada 3 h', brazil: 'a cada 12 h', gibs: 'a cada 15 min', inmet: 'a cada 30 min' };
+const EVERY = { cpc: 'a cada 6 h', sst: 'a cada 3 h', brazil: 'a cada 12 h', gibs: 'a cada 15 min', inmet: 'a cada 30 min', rios: 'a cada 6 h' };
 
 // ---------- aviso de dados novos para quem deixou a aba aberta ----------
 // A página desenha os cartões uma vez; se o servidor coletar dado novo (boletim, semana, dia), avisa para atualizar.
