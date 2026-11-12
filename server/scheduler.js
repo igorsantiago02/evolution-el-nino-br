@@ -50,6 +50,7 @@ async function jobCpc() {
     oni: lastOni ? `${lastOni.s} ${lastOni.y}: ${lastOni.v}` : null,
     weekly: weekly.value?.at(-1)?.d ?? null,
     alerta: enso.value?.status ?? null,
+    boletim: enso.value?.issued ?? null,
     falhas: failed.map((f) => String(f.reason?.message || f.reason)),
   };
 }

@@ -266,7 +266,8 @@ export async function initBrazil(ctx) {
 
   function ranking() {
     const sub = $('#brPanel .br-panel-empty .sub');
-    if (sub) sub.textContent = `Estados onde o clima observado mais se parece com o “padrão El Niño” (índice dos últimos ${Math.max(state.window, 30)} dias).`;
+    const days = state.metric === 'influence' ? state.window : Math.max(state.window, 30);
+    if (sub) sub.textContent = `Estados onde o clima observado mais se parece com o “padrão El Niño” (índice dos últimos ${days} dias${days < 30 ? ' · leitura rápida, oscila bastante' : ''}).`;
     const list = geo.features
       .map((f) => f.properties)
       .filter((p) => !state.region || REGION_KEY[p.region] === state.region)
@@ -283,8 +284,9 @@ export async function initBrazil(ctx) {
   function recompute() {
     for (const f of geo.features) {
       const m = computeMetrics(climate, f.properties, state.window, ctx.ensoNow);
-      // em 7 dias o mapa mostra a chuva e a temperatura da semana, mas o índice (ranking, selo, cartão do topo) segue em 30 dias
-      if (m && state.window < 30) {
+      // em Chuva/Temperatura com 7 dias o mapa mostra a semana, mas o índice (ranking, selo, cartão do topo) segue em 30 dias;
+      // em Influência com 7 dias, tudo usa a semana
+      if (m && state.window < 30 && state.metric !== 'influence') {
         const base = computeMetrics(climate, f.properties, 30, ctx.ensoNow);
         Object.assign(m, { influence: base.influence, cat: base.cat, combined: base.combined });
       }
@@ -396,16 +398,11 @@ export async function initBrazil(ctx) {
     const li = e.target.closest('li[data-uf]');
     if (li) select(li.dataset.uf);
   });
-  // 7 dias serve para ver ondas de calor e chuva recentes; para o índice é pouco tempo (a chuva de uma semana varia demais)
+  // 7 dias mostra ondas de calor e chuva recentes; no índice é uma leitura rápida (a chuva de uma semana varia bastante)
   const SHORT_WINDOW = 7;
   function syncWindows() {
     const short = $(`#brWindow button[data-w="${SHORT_WINDOW}"]`);
-    const blocked = state.metric === 'influence';
-    if (short) {
-      short.disabled = blocked;
-      short.title = blocked ? 'Disponível em Chuva e Temperatura: para o índice, 7 dias é pouco tempo' : 'Últimos 7 dias';
-    }
-    if (blocked && state.window === SHORT_WINDOW) state.window = 30;
+    if (short) short.title = state.metric === 'influence' ? 'Últimos 7 dias: leitura rápida, o índice oscila bastante de uma semana para outra' : 'Últimos 7 dias';
     $$('#brWindow button').forEach((x) => x.classList.toggle('on', Number(x.dataset.w) === state.window));
   }
   $$('#brMetric button').forEach((b) =>

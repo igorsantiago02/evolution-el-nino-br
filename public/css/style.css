@@ -423,3 +423,13 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 26px; }
 
 /* botão de janela indisponível para o indicador atual (ex.: 7 dias no índice) */
 .seg button:disabled { opacity: 0.38; cursor: not-allowed; }
+
+/* ---------- aviso de dados novos ---------- */
+.update-notice {
+  position: fixed; z-index: 2500; left: 50%; top: 78px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+  background: rgba(19, 23, 34, 0.97); border: 1px solid rgba(255, 170, 40, 0.55); border-radius: 999px; padding: 6px 6px 6px 16px;
+  font: 600 14px var(--font); color: var(--text); box-shadow: var(--shadow); animation: pixUp 0.25s ease; max-width: calc(100% - 24px);
+}
+.update-notice .go { background: linear-gradient(90deg, var(--accent), var(--accent-2)); color: #1a0d00; border: 0; border-radius: 999px; padding: 8px 14px; min-height: 36px; font: 800 13px var(--font); cursor: pointer; }
+.update-notice .x { background: transparent; border: 0; color: var(--text-3); width: 34px; height: 34px; border-radius: 999px; cursor: pointer; }
+@media (max-width: 820px) { .update-notice { top: 70px; font-size: 13px; } }

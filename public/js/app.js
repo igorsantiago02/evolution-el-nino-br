@@ -24,9 +24,35 @@ const SOURCES = {
 };
 const EVERY = { cpc: 'a cada 6 h', sst: 'a cada 3 h', brazil: 'a cada 12 h', gibs: 'a cada 15 min', inmet: 'a cada 30 min' };
 
+// ---------- aviso de dados novos para quem deixou a aba aberta ----------
+// A página desenha os cartões uma vez; se o servidor coletar dado novo (boletim, semana, dia), avisa para atualizar.
+let dataSignature = null;
+function signatureOf(jobs) {
+  const pick = (j, keys) => keys.map((k) => j?.info?.[k] ?? null);
+  return JSON.stringify([
+    pick(jobs.cpc, ['oni', 'weekly', 'alerta', 'boletim']),
+    pick(jobs.sst, ['ultimaData', 'preliminarAte']),
+    pick(jobs.brazil, ['ultimoDia', 'temperatura']),
+  ]);
+}
+function showUpdateNotice() {
+  if ($('#updateNotice')) return;
+  const el = document.createElement('div');
+  el.id = 'updateNotice';
+  el.className = 'update-notice';
+  el.setAttribute('role', 'status');
+  el.innerHTML = '<span>🔄 Dados novos disponíveis</span><button type="button" class="go">Atualizar</button><button type="button" class="x" aria-label="Fechar">✕</button>';
+  el.querySelector('.go').addEventListener('click', () => location.reload());
+  el.querySelector('.x').addEventListener('click', () => el.remove());
+  document.body.append(el);
+}
+
 async function refreshStatus() {
   try {
     const st = await api('/api/status', { retries: 0 });
+    const sig = signatureOf(st.jobs);
+    if (dataSignature == null) dataSignature = sig;
+    else if (sig !== dataSignature && !Object.values(st.jobs).some((j) => j.running)) showUpdateNotice();
     const jobs = Object.entries(st.jobs);
     const busy = jobs.some(([, j]) => j.running);
     const err = jobs.some(([, j]) => j.ok === false);
