@@ -23,17 +23,6 @@ export const hasLogin = () => Boolean(process.env.ANA_IDENTIFICADOR && process.e
 let token = null;
 let tokenAt = 0;
 
-/** Procura, em qualquer profundidade, o primeiro valor de uma chave que case com o padrão. */
-function deepFind(obj, re) {
-  if (!obj || typeof obj !== 'object') return null;
-  for (const [k, v] of Object.entries(obj)) {
-    if (re.test(k) && (typeof v === 'string' || typeof v === 'number')) return v;
-    const inner = deepFind(v, re);
-    if (inner != null) return inner;
-  }
-  return null;
-}
-
 async function request(path, params, headers = {}) {
   const url = new URL(`${BASE}/${path}`);
   for (const [k, v] of Object.entries(params || {})) if (v != null) url.searchParams.set(k, String(v));
@@ -49,13 +38,36 @@ async function request(path, params, headers = {}) {
   return body;
 }
 
+/** Todas as strings da resposta com o caminho de cada uma (ex.: "items.tokenautenticacao"). */
+function strings(obj, prefix = '', out = []) {
+  if (obj && typeof obj === 'object')
+    for (const [k, v] of Object.entries(obj)) {
+      const path = prefix ? `${prefix}.${k}` : k;
+      if (typeof v === 'string') out.push([path, v]);
+      else strings(v, path, out);
+    }
+  return out;
+}
+
+// diagnóstico do login: só a ESTRUTURA da resposta (nomes de campos), nunca valores, token ou senha
+export let loginInfo = null;
+
 async function auth() {
   if (token && Date.now() - tokenAt < 45 * 60000) return token;
   // o login vai só nos cabeçalhos da requisição para a própria ANA; nada é gravado nem registrado
   const body = await request('OAUth/v1', null, { Identificador: process.env.ANA_IDENTIFICADOR, Senha: process.env.ANA_SENHA });
-  const t = deepFind(body, /token/i);
-  if (!t) throw new Error(`ANA: login sem token na resposta (status ${body?.status ?? '?'})`);
-  token = String(t);
+  const all = strings(body);
+  const looksJwt = (v) => /^[\w-]+\.[\w-]+\.[\w-]+$/.test(v.replace(/^Bearer\s+/i, ''));
+  // prefere um valor com cara de JWT (xxx.yyy.zzz); senão, o campo com "token" no nome que tiver o valor mais longo
+  const chosen = all.find(([, v]) => looksJwt(v)) ?? all.filter(([k]) => /token/i.test(k)).sort((a, b) => b[1].length - a[1].length)[0];
+  loginInfo = {
+    campos: all.map(([k]) => k).slice(0, 15),
+    usado: chosen?.[0] ?? null,
+    pareceJWT: chosen ? looksJwt(chosen[1]) : false,
+    tamanho: chosen?.[1]?.length ?? 0,
+  };
+  if (!chosen) throw new Error(`ANA: login sem token na resposta (campos: ${loginInfo.campos.join(', ') || 'nenhum'})`);
+  token = chosen[1].replace(/^Bearer\s+/i, '');
   tokenAt = Date.now();
   return token;
 }

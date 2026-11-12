@@ -254,9 +254,9 @@ async function jobRivers() {
   if (!ana.hasLogin()) return { aguardando: 'login da ANA (ANA_IDENTIFICADOR e ANA_SENHA no painel do Render)' };
   const { stations, problems } = await ana.fetchRivers();
   const ok = stations.filter((s) => s.last);
-  if (!ok.length) throw new Error(`ANA: nenhuma estação com dado (${problems.slice(0, 3).join(' · ') || 'sem detalhe'})`);
+  if (!ok.length) throw new Error(`ANA: nenhuma estação com dado (${problems.slice(0, 2).join(' · ') || 'sem detalhe'}) · login: ${JSON.stringify(ana.loginInfo)}`);
   await writeJSON('rivers.json', { fetched: new Date().toISOString(), stations });
-  return { estacoes: `${ok.length} de ${ana.STATIONS.length}`, problemas: problems.slice(0, 4) };
+  return { estacoes: `${ok.length} de ${ana.STATIONS.length}`, problemas: problems.slice(0, 4), login: ana.loginInfo };
 }
 
 // ---------- INMET (avisos) ----------
