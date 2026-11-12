@@ -85,7 +85,9 @@ async function serveStatic(req, res, pathname) {
     // no-cache + ETag: o navegador sempre confere, mas só baixa de novo se o arquivo mudou (senão recebe 304, sem corpo)
     const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
     const headers = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ETag: etag };
-    if (req.headers['if-none-match'] === etag) {
+    // o proxy do Render comprime a resposta e marca o ETag como fraco (W/"..."): compara sem esse prefixo
+    const sent = String(req.headers['if-none-match'] || '').split(',').map((t) => t.trim().replace(/^W\//, ''));
+    if (sent.includes(etag)) {
       res.writeHead(304, headers);
       return res.end();
     }
