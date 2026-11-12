@@ -1,0 +1,5 @@
+# Evolution El Niño no BR
+# A página pode ser indexada; as rotas de dados (JSON) não precisam ser varridas por robôs.
+User-agent: *
+Allow: /
+Disallow: /api/

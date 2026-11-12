@@ -162,3 +162,17 @@ export function touchFriendlyMap(map) {
   map.dragging.disable();
   touchHint(map.getContainer(), 'Use dois dedos para mover o mapa');
 }
+
+/**
+ * Repete fn a cada ms, mas só com a aba visível: aba escondida ou esquecida não consulta o servidor.
+ * Ao voltar para a aba, atualiza na hora se já passou o intervalo.
+ */
+export function everyVisible(fn, ms) {
+  let last = Date.now();
+  const run = () => {
+    last = Date.now();
+    return Promise.resolve(fn()).catch(() => {});
+  };
+  setInterval(() => !document.hidden && run(), ms);
+  document.addEventListener('visibilitychange', () => !document.hidden && Date.now() - last >= ms && run());
+}

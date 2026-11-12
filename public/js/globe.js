@@ -1,5 +1,5 @@
 // Globo 3D com a anomalia diária de TSM (estilo "mapa de calor" sobre fundo escuro).
-import { $, $$, api, EVENT_COLORS, eventLabel, fmtDate, fmtMonth, isTouch, signed, touchHint } from './core.js';
+import { $, $$, api, EVENT_COLORS, eventLabel, everyVisible, fmtDate, fmtMonth, isTouch, signed, touchHint } from './core.js';
 
 // Paleta divergente: azul (frio) → quase preto (normal) → vermelho/laranja/amarelo (quente)
 const STOPS = [
@@ -431,11 +431,11 @@ export async function initGlobe(ctx) {
   } else {
     show(state.frames.length - 1);
   }
-  // novos quadros chegam durante a primeira coleta e a cada novo dia
-  setInterval(async () => {
+  // novos quadros de TSM chegam no máximo a cada 3 h: confere a cada 15 min, só com a aba visível
+  everyVisible(async () => {
     const atEnd = state.idx === state.frames.length - 1;
     const before = state.frames.length;
     await refreshList();
     if (atEnd && state.frames.length !== before && !state.playing) show(state.frames.length - 1);
-  }, 60000);
+  }, 900000);
 }

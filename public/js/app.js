@@ -1,5 +1,5 @@
 // Evolution El Niño no BR — orquestra as seções do painel.
-import { $, $$, api, daysBetween, detectEvents, eventLabel, fmtDate, level, relTime, signed } from './core.js';
+import { $, $$, api, daysBetween, detectEvents, eventLabel, everyVisible, fmtDate, level, relTime, signed } from './core.js';
 import { initGlobe } from './globe.js';
 import { renderComparison, renderDaily, renderOniHistory, renderRegions } from './charts.js';
 import { initBrazil } from './brazil.js';
@@ -154,7 +154,7 @@ function onBrazilMetrics(metrics) {
 
 async function main() {
   refreshStatus();
-  setInterval(refreshStatus, 30000);
+  everyVisible(refreshStatus, 120000); // as coletas rodam de 15 min a 12 h: 2 min basta
 
   const ctx = { onBrazilMetrics };
   const pendingMsg = () => $('#liveText') && ($('#liveText').textContent = 'Primeira coleta em andamento…');

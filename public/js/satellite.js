@@ -1,5 +1,5 @@
 // Imagens de satélite de nuvens (NASA GIBS / GOES-East) com player de animação.
-import { $, $$, api, touchFriendlyMap } from './core.js';
+import { $, $$, api, everyVisible, touchFriendlyMap } from './core.js';
 import { ESRI } from './brazil.js';
 
 const zoomOf = (tms) => Number(tms?.match(/Level(\d+)/)?.[1] ?? 6);
@@ -160,8 +160,8 @@ export async function initSatellite(ctx) {
   });
 
   build();
-  // atualiza a lista de horários a cada 10 min (novas imagens GOES)
-  setInterval(async () => {
+  // atualiza a lista de horários a cada 10 min (novas imagens GOES), só com a aba visível
+  everyVisible(async () => {
     const atEnd = state.idx === state.layers.length - 1 && !state.timer;
     const fresh = await api('/api/gibs').catch(() => null);
     if (fresh && atEnd && fresh.layers.geocolor.latest !== gibs.layers.geocolor.latest) {
