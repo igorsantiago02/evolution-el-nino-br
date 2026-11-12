@@ -31,9 +31,28 @@ function send(req, res, code, body, type = 'application/json; charset=utf-8', ma
   res.end(buf);
 }
 
-async function sendDataFile(req, res, file, maxAge) {
+// ETag do arquivo (tamanho + data de gravação). O proxy do Render devolve como fraco (W/"..."): compara sem o prefixo.
+const etagOf = (info) => `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
+const matches = (req, etag) => String(req.headers['if-none-match'] || '').split(',').map((t) => t.trim().replace(/^W\//, '')).includes(etag);
+
+async function sendDataFile(req, res, file) {
   try {
-    send(req, res, 200, await readFile(path.join(DATA_DIR, file)), MIME['.json'], maxAge);
+    const full = path.join(DATA_DIR, file);
+    const etag = etagOf(await stat(full));
+    // no-cache + ETag: o navegador confere a cada visita e só baixa de novo se o dado mudou (senão 304, sem corpo).
+    // Antes era max-age de até 1 h, e quem tinha visitado via dados velhos depois de uma atualização.
+    const headers = { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache', ETag: etag };
+    if (matches(req, etag)) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    let buf = await readFile(full);
+    if (buf.length > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+      buf = gzipSync(buf);
+      headers['Content-Encoding'] = 'gzip';
+    }
+    res.writeHead(200, headers);
+    res.end(buf);
   } catch {
     send(req, res, 503, JSON.stringify({ error: 'Dados ainda sendo coletados. Tente novamente em instantes.', pending: true }), MIME['.json'], 0);
   }
@@ -60,14 +79,14 @@ const API = {
   '/healthz': (req, res) => send(req, res, 200, JSON.stringify({ ok: true }), MIME['.json'], 0),
   '/api/status': (req, res) =>
     send(req, res, 200, JSON.stringify({ now: new Date().toISOString(), jobs: status, schedule: Object.fromEntries(Object.entries(JOBS).map(([k, j]) => [k, j.every])) }), MIME['.json'], 0),
-  '/api/oni': (req, res) => sendDataFile(req, res, 'oni.json', 3600),
-  '/api/weekly': (req, res) => sendDataFile(req, res, 'weekly.json', 3600),
-  '/api/enso-status': (req, res) => sendDataFile(req, res, 'enso-status.json', 3600),
-  '/api/nino-daily': (req, res) => sendDataFile(req, res, 'nino-daily.json', 600),
-  '/api/brazil/geo': (req, res) => sendDataFile(req, res, 'br-states.json', 86400),
-  '/api/brazil/climate': (req, res) => sendDataFile(req, res, 'br-climate.json', 1800),
-  '/api/gibs': (req, res) => sendDataFile(req, res, 'gibs.json', 120),
-  '/api/inmet/avisos': (req, res) => sendDataFile(req, res, 'inmet-alerts.json', 300),
+  '/api/oni': (req, res) => sendDataFile(req, res, 'oni.json'),
+  '/api/weekly': (req, res) => sendDataFile(req, res, 'weekly.json'),
+  '/api/enso-status': (req, res) => sendDataFile(req, res, 'enso-status.json'),
+  '/api/nino-daily': (req, res) => sendDataFile(req, res, 'nino-daily.json'),
+  '/api/brazil/geo': (req, res) => sendDataFile(req, res, 'br-states.json'),
+  '/api/brazil/climate': (req, res) => sendDataFile(req, res, 'br-climate.json'),
+  '/api/gibs': (req, res) => sendDataFile(req, res, 'gibs.json'),
+  '/api/inmet/avisos': (req, res) => sendDataFile(req, res, 'inmet-alerts.json'),
   '/api/sst/frames': async (req, res) => {
     const dates = await listFrames();
     const index = await readJSON('nino-daily.json', {});
@@ -83,11 +102,9 @@ async function serveStatic(req, res, pathname) {
     const info = await stat(file);
     if (!info.isFile()) throw new Error('not a file');
     // no-cache + ETag: o navegador sempre confere, mas só baixa de novo se o arquivo mudou (senão recebe 304, sem corpo)
-    const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
+    const etag = etagOf(info);
     const headers = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ETag: etag };
-    // o proxy do Render comprime a resposta e marca o ETag como fraco (W/"..."): compara sem esse prefixo
-    const sent = String(req.headers['if-none-match'] || '').split(',').map((t) => t.trim().replace(/^W\//, ''));
-    if (sent.includes(etag)) {
+    if (matches(req, etag)) {
       res.writeHead(304, headers);
       return res.end();
     }

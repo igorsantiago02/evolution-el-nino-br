@@ -13,6 +13,9 @@ const CATS = [
   { key: 'none', min: -1e9, label: 'Sem sinal claro', color: '#2e3442' },
 ];
 const OPPOSITE = { key: 'opposite', label: 'Padrão oposto ao El Niño', color: '#35558f' };
+// estado cujo efeito do El Niño é principalmente na chuva, mas que está na época seca: ainda não dá para ver o sinal
+const OFFSEASON = { key: 'offseason', label: 'Fora da época de influência', color: '#4b5068' };
+const noScore = (m) => m.cat === OPPOSITE || m.cat === OFFSEASON;
 
 const PRECIP_BINS = [
   [-Infinity, -50, '#8c4a12', '≤ −50%  muito seco'],
@@ -67,7 +70,9 @@ export function computeMetrics(climate, props, windowDays, enso) {
   const ensoFactor = clamp(enso / 1.5, 0, 1);
   const influence = Math.round(100 * combined * ensoFactor * confidence);
   // "padrão oposto" exige a chuva contrariando o El Niño; só um pouco de frio não basta
-  const cat = combined < -0.15 && ensoFactor > 0 && pScore != null && pScore < 0 ? OPPOSITE : CATS.find((c) => influence >= c.min);
+  let cat = combined < -0.15 && ensoFactor > 0 && pScore != null && pScore < 0 ? OPPOSITE : CATS.find((c) => influence >= c.min);
+  // sem sinal porque é época seca num estado em que o El Niño age sobretudo na chuva (ex.: Ceará fora da quadra chuvosa)
+  if (cat.key === 'none' && !informative && props.pSign !== 0 && props.pSens >= 0.5) cat = OFFSEASON;
   return { P, PN, pct, informative, dT, pScore, tScore, combined, influence, cat, from, to: n - 1 };
 }
 
@@ -85,6 +90,8 @@ function interpret(props, m, windowDays) {
     const t = m.dT > 0.3 ? `<b>${signed(m.dT)} °C</b> acima do normal` : m.dT < -0.3 ? `<b>${signed(m.dT)} °C</b> abaixo do normal` : 'perto do normal';
     parts.push(`A temperatura média ficou ${t}${m.dT > 0.3 ? ' — o El Niño tende a aquecer o país' : ''}.`);
   }
+  if (m.cat === OFFSEASON)
+    parts.push('Por isso o estado aparece como <b>fora da época de influência</b>: não quer dizer que o El Niño não vá afetar o estado, e sim que o efeito principal aqui costuma aparecer na estação chuvosa (veja abaixo quando).');
   return parts.join(' ');
 }
 
@@ -144,7 +151,7 @@ export async function initBrazil(ctx) {
     return binColor(TEMP_BINS, m.dT ?? 0);
   };
   const valueText = (m) => {
-    if (state.metric === 'influence') return m.cat === OPPOSITE ? 'oposto' : `${Math.max(0, m.influence)}`;
+    if (state.metric === 'influence') return m.cat === OPPOSITE ? 'oposto' : m.cat === OFFSEASON ? '—' : `${Math.max(0, m.influence)}`;
     if (state.metric === 'precip') return m.informative ? `${signed(m.pct, 0)}%` : 'seco';
     return `${signed(m.dT)}°`;
   };
@@ -224,7 +231,7 @@ export async function initBrazil(ctx) {
     if (!m) return p.name;
     const n = alertsOf(p.uf).length;
     return `<b style="font-size:14px">${p.name}</b> <span style="color:#7d8598">${p.region}</span><br>
-      <span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${m.cat.color};margin-right:6px"></span>${m.cat.label}${m.cat === OPPOSITE ? '' : ` · <b>${Math.max(0, m.influence)}</b>/100`}<br>
+      <span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${m.cat.color};margin-right:6px"></span>${m.cat.label}${noScore(m) ? '' : ` · <b>${Math.max(0, m.influence)}</b>/100`}<br>
       Chuva: <b>${m.informative ? `${signed(m.pct, 0)}%` : 'estação seca'}</b> &nbsp; Temp.: <b>${signed(m.dT)} °C</b><br>
       ${n ? `<span style="color:#f2d600">⚠ ${n} aviso${n > 1 ? 's' : ''} do INMET</span><br>` : ''}<span style="color:#7d8598">Clique para ver detalhes</span>`;
   }
@@ -233,7 +240,7 @@ export async function initBrazil(ctx) {
     const el = $('#brLegend');
     const rows =
       state.metric === 'influence'
-        ? [...CATS.map((c) => [c.color, c.label]), [OPPOSITE.color, OPPOSITE.label]]
+        ? [...CATS.map((c) => [c.color, c.label]), [OFFSEASON.color, OFFSEASON.label], [OPPOSITE.color, OPPOSITE.label]]
         : state.metric === 'precip'
           ? [...PRECIP_BINS.map((b) => [b[2], b[3]]), [DRY, 'estação seca (sem sinal)']]
           : TEMP_BINS.map((b) => [b[2], b[3]]);
@@ -267,7 +274,7 @@ export async function initBrazil(ctx) {
     $('#brRanking').innerHTML = list
       .map(({ p, m }) => `<li data-uf="${p.uf}"><span class="uf" style="color:${m.cat.color === '#2e3442' ? '#b6bccb' : m.cat.color}">${p.uf}</span>
         <div><div class="nm">${p.name} <span style="color:#7d8598;font-size:12px">· ${m.cat.label}</span></div><div class="barbg"><i style="width:${clamp(m.influence, 0, 100)}%;background:${m.cat.color}"></i></div></div>
-        <span class="sc">${m.cat === OPPOSITE ? '—' : Math.max(0, m.influence)}</span></li>`)
+        <span class="sc">${noScore(m) ? '—' : Math.max(0, m.influence)}</span></li>`)
       .join('');
   }
 
@@ -317,11 +324,11 @@ export async function initBrazil(ctx) {
         <div><h3>${p.name}</h3><div class="region">${p.region} · ${range}</div></div>
         <button class="btn ghost" id="brClose" type="button">✕</button>
       </div>
-      <span class="badge" style="background:${m.cat.color};color:${m.cat.key === 'strong' ? '#1a0d00' : '#fff'}">${m.cat.label}${m.cat === OPPOSITE ? '' : ` · ${Math.max(0, m.influence)}/100`}</span>
+      <span class="badge" style="background:${m.cat.color};color:${m.cat.key === 'strong' ? '#1a0d00' : '#fff'}">${m.cat.label}${noScore(m) ? '' : ` · ${Math.max(0, m.influence)}/100`}</span>
       <div class="metrics">
         <div class="metric"><div class="label">Chuva</div><div class="value" style="color:${m.informative ? (m.pct < 0 ? '#e0a458' : '#4fb3bf') : '#7d8598'}">${m.informative ? `${signed(m.pct, 0)}%` : 'seco'}</div><div class="hint">${Math.round(m.P)} de ${Math.round(m.PN)} mm</div></div>
         <div class="metric"><div class="label">Temperatura</div><div class="value" style="color:${m.dT > 0 ? '#ff8a6a' : '#8fb5ff'}">${signed(m.dT)}°</div><div class="hint">média x normal</div></div>
-        <div class="metric"><div class="label">Influência</div><div class="value">${m.cat === OPPOSITE ? '—' : Math.max(0, m.influence)}</div><div class="hint">de 0 a 100</div></div>
+        <div class="metric"><div class="label">Influência</div><div class="value">${noScore(m) ? '—' : Math.max(0, m.influence)}</div><div class="hint">de 0 a 100</div></div>
       </div>
       <p style="margin:0 0 8px;color:#b6bccb;font-size:14px">${interpret(p, m, state.window)}</p>
       <div class="expect"><b>O que o El Niño costuma causar aqui:</b> ${p.impact} <br><b>Quando:</b> ${p.season}</div>
