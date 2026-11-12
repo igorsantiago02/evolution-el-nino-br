@@ -2,8 +2,9 @@
 import { $, $$, AXIS, TOOLTIP, api, fmtDate, fmt1, makeChart, monthPt, signed, touchFriendlyMap } from './core.js';
 
 export const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
-// aquecimento de fundo (tendência climática) em relação à normal 1991–2020, descontado da anomalia de temperatura
-const WARMING_BASELINE = 0.4;
+// aquecimento de fundo já esperado em relação à climatologia de cada fonte (tendência de ~0,2 °C por década)
+// NASA POWER compara com 1991–2020; SAMeT/CPTEC com 2000–2023, que já é mais quente
+const WARMING_BASELINE = { power: 0.4, samet: 0.2 };
 
 const CATS = [
   { key: 'strong', min: 65, label: 'Influência forte', color: '#ff6a2a' },
@@ -49,16 +50,24 @@ export function computeMetrics(climate, props, windowDays, enso) {
   const informative = PN >= 30;
   const pct = PN > 0 ? (P / PN - 1) * 100 : null;
   const pScore = informative && props.pSign && pct != null ? clamp((props.pSign * pct) / 60, -1, 1) : null;
+  // aquecimento de fundo descontado: depende da climatologia da fonte de temperatura
+  const baseline = WARMING_BASELINE[climate.tempSource] ?? WARMING_BASELINE.power;
   // frio não "desmente" o El Niño tanto quanto o calor o confirma: limite inferior de −0,5
-  const tScore = dT == null ? null : clamp((dT - WARMING_BASELINE) / 2.1, -0.5, 1);
+  let tScore = dT == null ? null : clamp((dT - baseline) / 2.1, -0.5, 1);
+  // Sul (El Niño = mais chuva): os dias ficam mais frescos justamente por causa da chuva e das nuvens,
+  // então frio junto com chuva acima do normal não desconta pontos
+  const wetSignal = props.pSign > 0;
+  if (wetSignal && tScore != null && tScore < 0 && pScore != null && pScore > 0) tScore = null;
   const wP = pScore == null ? 0 : props.pSens;
-  const wT = tScore == null ? 0 : props.tSens * 0.5;
+  // onde o El Niño traz calor e seca (Norte, Nordeste, Centro-Oeste), o calor conta mais, mesmo sem a chuva confirmar
+  const wT = tScore == null ? 0 : props.tSens * (wetSignal ? 0.5 : 0.8);
   const combined = wP + wT ? ((pScore ?? 0) * wP + (tScore ?? 0) * wT) / (wP + wT) : 0;
   // confiança: estados com sinal só na temperatura (ou em estação seca) ficam limitados a ~60
   const confidence = 0.4 + 0.6 * Math.min(1, (wP + wT) / 1.5);
   const ensoFactor = clamp(enso / 1.5, 0, 1);
   const influence = Math.round(100 * combined * ensoFactor * confidence);
-  const cat = combined < -0.15 && ensoFactor > 0 ? OPPOSITE : CATS.find((c) => influence >= c.min);
+  // "padrão oposto" exige a chuva contrariando o El Niño; só um pouco de frio não basta
+  const cat = combined < -0.15 && ensoFactor > 0 && pScore != null && pScore < 0 ? OPPOSITE : CATS.find((c) => influence >= c.min);
   return { P, PN, pct, informative, dT, pScore, tScore, combined, influence, cat, from, to: n - 1 };
 }
 
@@ -112,7 +121,7 @@ export async function initBrazil(ctx) {
   const map = L.map('brMap', { zoomSnap: 0.25, minZoom: 3, maxZoom: 10, attributionControl: true, zoomControl: true, scrollWheelZoom: false });
   touchFriendlyMap(map);
   L.tileLayer(`${ESRI}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
-    attribution: 'Mapa base: Esri · Malha: IBGE · Clima: NASA POWER · Avisos: INMET',
+    attribution: 'Mapa base: Esri · Malha: IBGE · Temperatura: SAMeT/CPTEC · Chuva: NASA POWER · Avisos: INMET',
     maxNativeZoom: 16,
   }).addTo(map);
   map.createPane('labels');
@@ -293,7 +302,7 @@ export async function initBrazil(ctx) {
     pointsLayer.clearLayers();
     const p = layer.feature.properties;
     for (const [lon, lat] of p.points)
-      pointsLayer.addLayer(L.circleMarker([lat, lon], { radius: 4, color: '#fff', weight: 1.5, fillColor: '#ff8a1f', fillOpacity: 1 }).bindTooltip('Ponto de medição (NASA POWER)', { className: 'br-tip' }));
+      pointsLayer.addLayer(L.circleMarker([lat, lon], { radius: 4, color: '#fff', weight: 1.5, fillColor: '#ff8a1f', fillOpacity: 1 }).bindTooltip('Ponto de medição', { className: 'br-tip' }));
     panel(uf);
     if (innerWidth < 1080) $('#brPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -321,7 +330,7 @@ export async function initBrazil(ctx) {
       <div class="state-chart" id="stPrecip"></div>
       <h4 style="margin:10px 0 2px;font-size:13px">Temperatura média diária x normal</h4>
       <div class="state-chart" id="stTemp"></div>
-      <p class="note">${s.n} pontos de medição dentro do estado (marcados no mapa). Dados diários NASA POWER/MERRA-2; normal 1991–2020.</p>`;
+      <p class="note">${s.n} pontos de medição dentro do estado (marcados no mapa). ${climate.tempSource === 'samet' ? 'Temperatura: SAMeT/CPTEC-INPE (estações, ~5 km), normal 2000–2023. Chuva: NASA POWER/MERRA-2, normal 1991–2020.' : 'Dados diários NASA POWER/MERRA-2; normal 1991–2020.'}</p>`;
     $('#brClose').addEventListener('click', clearSelection);
 
     const dates = climate.dates.slice(m.from, m.to + 1);

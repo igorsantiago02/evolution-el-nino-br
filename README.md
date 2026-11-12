@@ -29,7 +29,8 @@ Para só coletar os dados e sair (útil em cron/CI): `npm run update`.
 | Status oficial (Advisory/Watch) | NOAA CPC ENSO Diagnostic Discussion | mensal | a cada 6 h |
 | Anomalia diária de TSM global | NOAA Coral Reef Watch 5 km (ERDDAP CoastWatch), base 1991–2020 | diária (~6 dias de atraso) | a cada 3 h |
 | Últimos dias (preliminar) | NOAA Coral Reef Watch, produto rápido, convertido para a base 1991–2020 | diária (~2 dias de atraso) | a cada 3 h |
-| Chuva e temperatura por estado | NASA POWER (MERRA-2), normais 1991–2020 | diária (~3 dias de atraso) | a cada 12 h |
+| Temperatura por estado | SAMeT/CPTEC-INPE (0,05°, estações), normal 2000–2023; NASA POWER de reserva | diária (~1 dia de atraso) | a cada 12 h |
+| Chuva por estado | NASA POWER (MERRA-2), normais 1991–2020 | diária (~3 dias de atraso) | a cada 12 h |
 | Malha dos estados | IBGE API de malhas v3 | — | a cada 30 dias |
 | Imagens de satélite | NASA GIBS (GOES-East ABI, VIIRS NOAA-20, IMERG) | 10 min / diária | a cada 15 min |
 | Avisos meteorológicos | INMET `apiprevmet3.inmet.gov.br/avisos/ativos` | quando emitidos | a cada 30 min |
@@ -52,7 +53,7 @@ Os mapas diários de TSM são guardados com resolução de 1° em Int8 (décimos
 
 ## Índice de influência por estado
 
-Para cada estado comparamos a chuva e a temperatura do período (30/60/90 dias) com a normal 1991–2020 e com o que o El Niño costuma provocar ali (perfis em `server/sources/brazil.js`, baseados na literatura do CPTEC/INPE). O índice vai de 0 a 100 e é um **indicador de leitura rápida, não uma atribuição científica formal**. A metodologia completa está no próprio site, na seção "Fontes".
+Para cada estado comparamos a chuva (normal 1991–2020) e a temperatura (normal 2000–2023 do SAMeT) do período (30/60/90 dias) com a normal e com o que o El Niño costuma provocar ali (perfis em `server/sources/brazil.js`, baseados na literatura do CPTEC/INPE). O índice vai de 0 a 100 e é um **indicador de leitura rápida, não uma atribuição científica formal**. A metodologia completa está no próprio site, na seção "Fontes".
 
 ## Colocar no ar
 
@@ -80,3 +81,7 @@ O serviço precisa ficar **sempre ligado**: é ele que faz as coletas. Planos gr
 
 - Colocar o Cloudflare na frente como CDN; as respostas da API já mandam `Cache-Control`.
 - Contas de usuário e alertas por e-mail/WhatsApp quando um estado mudar de categoria.
+
+## Bibliotecas de terceiros
+
+- `server/vendor/h5wasm/` — [h5wasm](https://github.com/usnistgov/h5wasm) 0.10.3 (NIST, licença em `LICENSE.txt`), leitor de HDF5/netCDF-4 em WebAssembly, usado para ler os arquivos diários do SAMeT. Fica guardado no projeto para o servidor não precisar instalar nada.

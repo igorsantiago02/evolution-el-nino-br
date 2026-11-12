@@ -6,6 +6,7 @@ import * as crw from './sources/crw.js';
 import * as br from './sources/brazil.js';
 import { fetchGibsTimes } from './sources/gibs.js';
 import * as inmet from './sources/inmet.js';
+import * as samet from './sources/samet.js';
 import { FRAMES_DIR, ROOT, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
 
 const HOUR = 3600e3;
@@ -197,8 +198,34 @@ async function jobBrazil(report) {
   let last = dates.length - 1;
   while (last > 0 && Object.values(states).every((s) => s.p[last] == null)) last--;
   for (const s of Object.values(states)) for (const k of ['p', 't', 'pn', 'tn']) s[k] = s[k].slice(0, last + 1);
-  await writeJSON('br-climate.json', { updated: new Date().toISOString(), dates: dates.slice(0, last + 1), states });
-  return { ultimoDia: dates[last], pontos: okSeries.length };
+  const days = dates.slice(0, last + 1);
+
+  // temperatura do SAMeT (CPTEC/INPE), mais fiel ao Brasil; o NASA POWER fica de reserva
+  let tempSource = 'power';
+  let tempNote = null;
+  try {
+    const sclim = await samet.climatology();
+    const daily = await samet.updateDaily(points, days, report);
+    const covered = days.filter((d) => daily[d] && Object.keys(daily[d]).length >= points.length * 0.8).length;
+    if (covered < days.length * 0.9) throw new Error(`SAMeT cobre só ${covered} de ${days.length} dias`);
+    for (const f of geo.features) {
+      const uf = f.properties.uf;
+      const keys = points.filter((p) => p.uf === uf && sclim[p.key]).map((p) => p.key);
+      const mean = (vals) => {
+        const v = vals.filter((x) => x != null);
+        return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100) / 100 : null;
+      };
+      states[uf].t = days.map((d) => mean(keys.map((k) => daily[d]?.[k])));
+      states[uf].tn = days.map((d) => mean(keys.map((k) => br.dailyNormal(sclim[k], d))));
+    }
+    tempSource = 'samet';
+  } catch (err) {
+    tempNote = String(err.message || err);
+    log('brazil', `SAMeT indisponível (${tempNote}); temperatura do NASA POWER`);
+  }
+
+  await writeJSON('br-climate.json', { updated: new Date().toISOString(), tempSource, dates: days, states });
+  return { ultimoDia: dates[last], pontos: okSeries.length, temperatura: tempSource === 'samet' ? 'SAMeT/CPTEC' : 'NASA POWER', aviso: tempNote };
 }
 
 // ---------- NASA GIBS ----------
@@ -218,7 +245,7 @@ async function jobInmet() {
 export const JOBS = {
   cpc: { fn: jobCpc, every: 6 * HOUR, label: 'NOAA CPC — ONI, índices semanais e alerta ENSO' },
   sst: { fn: jobSst, every: 3 * HOUR, label: 'NOAA Coral Reef Watch — TSM diária global' },
-  brazil: { fn: jobBrazil, every: 12 * HOUR, label: 'NASA POWER + IBGE — chuva e temperatura por estado' },
+  brazil: { fn: jobBrazil, every: 12 * HOUR, label: 'SAMeT/CPTEC + NASA POWER + IBGE — temperatura e chuva por estado' },
   gibs: { fn: jobGibs, every: 0.25 * HOUR, label: 'NASA GIBS — imagens de satélite' },
   inmet: { fn: jobInmet, every: 0.5 * HOUR, label: 'INMET — avisos meteorológicos ativos' },
 };
