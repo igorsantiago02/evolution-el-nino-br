@@ -65,12 +65,21 @@ async function refreshStatus() {
     $('#footerUpdated').textContent = last ? `Última coleta: ${new Date(last).toLocaleString('pt-BR')}` : '';
     $('#sources').innerHTML = jobs
       .map(([k, j]) => {
-        const info = j.info ? Object.entries(j.info).filter(([, v]) => v != null && !(Array.isArray(v) && !v.length)).map(([a, b]) => `${a}: ${Array.isArray(b) ? b.join('; ') : b}`).join(' · ') : '';
+        // só valores simples e curtos; objetos e mensagens técnicas (HTTP, falhas) não aparecem para o visitante
+        const plainVal = (v) => (Array.isArray(v) ? v.every((x) => typeof x !== 'object') && v.join('; ') : typeof v !== 'object' && String(v));
+        const info = j.info
+          ? Object.entries(j.info)
+              .filter(([k, v]) => v != null && !/^(falhas|problemas|login|erro)/i.test(k) && !(Array.isArray(v) && !v.length))
+              .map(([k, v]) => [k, plainVal(v)])
+              .filter(([, v]) => v && v.length <= 120 && !/HTTP \d{3}/.test(v))
+              .map(([k, v]) => `${k}: ${v}`)
+              .join(' · ')
+          : '';
         return `<div class="source">
           <h4><span class="st ${j.running ? 'busy' : j.ok ? 'ok' : j.ok === false ? 'err' : ''}"></span>${j.label || k}</h4>
           <p>${SOURCES[k]?.what ?? ''}</p>
           <p>Atualização automática ${EVERY[k] ?? ''} · última: <b>${relTime(j.lastSuccess)}</b>${j.running ? ' · <i>coletando agora</i>' : ''}</p>
-          ${j.error ? `<p style="color:#ff9b7a">Último erro: ${j.error}</p>` : ''}
+          ${j.error ? '<p style="color:#ff9b7a">A última tentativa falhou; o servidor tenta de novo sozinho.</p>' : ''}
           ${info ? `<p><code>${info}</code></p>` : ''}
           <p><a href="${SOURCES[k]?.url}" target="_blank" rel="noopener">Fonte original ↗</a></p>
         </div>`;

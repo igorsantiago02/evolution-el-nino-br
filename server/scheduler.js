@@ -258,13 +258,17 @@ async function jobRivers() {
   const fresh = Object.fromEntries(stations.filter((s) => s.last).map((s) => [s.code, s]));
   const old = Object.fromEntries((previous.stations || []).filter((s) => s.last).map((s) => [s.code, s]));
   const merged = ana.STATIONS.map((st) => fresh[st.code] ?? (old[st.code] ? { ...old[st.code], stale: true } : null)).filter(Boolean);
-  if (!merged.length) throw new Error(`ANA: nenhuma estação com dado (${problems.slice(0, 2).join(' · ') || 'sem detalhe'}) · login: ${JSON.stringify(ana.loginInfo)}`);
+  if (!merged.length) {
+    log('rios', `nenhuma estação com dado: ${problems.join(' · ')} · login: ${JSON.stringify(ana.loginInfo)}`);
+    throw new Error('ANA fora do ar ou sem dados nesta coleta');
+  }
   await writeJSON('rivers.json', { fetched: new Date().toISOString(), stations: merged });
+  // o status é público (aparece no card de fontes): só um resumo; os detalhes técnicos ficam no log do servidor
+  if (problems.length) log('rios', `falhas nesta coleta: ${problems.join(' · ')}`);
+  const kept = merged.filter((s) => s.stale).length;
   return {
     estacoes: `${Object.keys(fresh).length} de ${ana.STATIONS.length} atualizadas agora`,
-    mantidas: merged.filter((s) => s.stale).map((s) => s.code),
-    problemas: problems.slice(0, 4),
-    login: ana.loginInfo,
+    aviso: kept ? `${kept} com a última leitura anterior (servidor da ANA instável)` : null,
   };
 }
 
