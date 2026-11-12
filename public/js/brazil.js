@@ -158,7 +158,9 @@ async function loadAlerts() {
 
 export async function initBrazil(ctx) {
   const { brGeo: geo, climate } = ctx;
-  const state = { metric: 'influence', window: 90, region: '', selected: null, metrics: {}, alertsOn: false };
+  // o mapa abre em Influência + 7 dias (a semana mais recente); o cartão do topo usa sempre o índice de 30 dias
+  const state = { metric: 'influence', window: 7, region: '', selected: null, metrics: {}, alertsOn: false };
+  const SUMMARY_WINDOW = 30;
   const alerts = await loadAlerts();
   const alertsOf = (uf) => (alerts || []).filter((a) => a.ufs.includes(uf));
 
@@ -334,7 +336,12 @@ export async function initBrazil(ctx) {
     labels();
     if (state.selected) panel(state.selected);
     else ranking();
-    ctx.onBrazilMetrics?.(state.metrics, geo);
+    // cartão "Estados com influência" no topo: índice de 30 dias, que não muda conforme o botão escolhido no mapa
+    if (ctx.onBrazilMetrics) {
+      const summary = {};
+      for (const f of geo.features) summary[f.properties.uf] = computeMetrics(climate, f.properties, SUMMARY_WINDOW, ctx.ensoNow);
+      ctx.onBrazilMetrics(summary, geo);
+    }
   }
 
   function clearSelection() {

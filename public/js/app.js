@@ -166,7 +166,7 @@ function renderHero({ oni, weekly, daily, enso, currentY0, events }) {
     kpi('ONI (trimestral)', `${signed(oLast.v)}<small>°C</small>`, `${oLast.s} ${oLast.y} · índice oficial que define o evento`),
     kpi('x El Niño 2023–24', `<span class="${diff23 >= 0 ? 'delta-up' : 'delta-down'}">${signed(diff23)}</span><small>°C</small>`, `em ${fmtDate(twin.d)} era ${signed(twin.n34)} °C`),
     kpi('Duração', ev ? `${ev.len}<small> trimestres</small>` : '—', ev ? `desde ${ev.start.s} ${ev.start.y}${ev.ongoing ? ' · em andamento' : ''}` : 'nenhum evento ativo'),
-    kpi('Estados com influência', '<span id="kpiStates">…</span>', '<span id="kpiStatesHint">calculando com dados dos últimos 90 dias</span>'),
+    kpi('Estados com influência', '<span id="kpiStates">…</span>', '<span id="kpiStatesHint">índice dos últimos 30 dias</span>'),
   ].join('');
 
   $$('#intensityScale span').forEach((s) => s.classList.toggle('on', now >= Number(s.dataset.min) && now < Number(s.dataset.max)));
@@ -180,7 +180,7 @@ function onBrazilMetrics(metrics) {
   const el = $('#kpiStates');
   if (!el) return;
   el.innerHTML = `${strong.length}<small> de 27</small>`;
-  $('#kpiStatesHint').textContent = strong.length ? `forte/moderada: ${strong.sort((a, b) => b[1].influence - a[1].influence).slice(0, 6).map(([uf]) => uf).join(', ')}${strong.length > 6 ? '…' : ''}` : 'nenhum com sinal forte agora';
+  $('#kpiStatesHint').textContent = strong.length ? `30 dias · forte/moderada: ${strong.sort((a, b) => b[1].influence - a[1].influence).slice(0, 6).map(([uf]) => uf).join(', ')}${strong.length > 6 ? '…' : ''}` : 'nenhum com sinal forte nos últimos 30 dias';
 }
 
 async function main() {
