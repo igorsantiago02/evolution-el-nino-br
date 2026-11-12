@@ -265,6 +265,8 @@ export async function initBrazil(ctx) {
   }
 
   function ranking() {
+    const sub = $('#brPanel .br-panel-empty .sub');
+    if (sub) sub.textContent = `Estados onde o clima observado mais se parece com o “padrão El Niño” (índice dos últimos ${Math.max(state.window, 30)} dias).`;
     const list = geo.features
       .map((f) => f.properties)
       .filter((p) => !state.region || REGION_KEY[p.region] === state.region)
@@ -279,7 +281,15 @@ export async function initBrazil(ctx) {
   }
 
   function recompute() {
-    for (const f of geo.features) state.metrics[f.properties.uf] = computeMetrics(climate, f.properties, state.window, ctx.ensoNow);
+    for (const f of geo.features) {
+      const m = computeMetrics(climate, f.properties, state.window, ctx.ensoNow);
+      // em 7 dias o mapa mostra a chuva e a temperatura da semana, mas o índice (ranking, selo, cartão do topo) segue em 30 dias
+      if (m && state.window < 30) {
+        const base = computeMetrics(climate, f.properties, 30, ctx.ensoNow);
+        Object.assign(m, { influence: base.influence, cat: base.cat, combined: base.combined });
+      }
+      state.metrics[f.properties.uf] = m;
+    }
     geoLayer.setStyle(styleOf);
     legend();
     labels();
@@ -386,20 +396,35 @@ export async function initBrazil(ctx) {
     const li = e.target.closest('li[data-uf]');
     if (li) select(li.dataset.uf);
   });
+  // 7 dias serve para ver ondas de calor e chuva recentes; para o índice é pouco tempo (a chuva de uma semana varia demais)
+  const SHORT_WINDOW = 7;
+  function syncWindows() {
+    const short = $(`#brWindow button[data-w="${SHORT_WINDOW}"]`);
+    const blocked = state.metric === 'influence';
+    if (short) {
+      short.disabled = blocked;
+      short.title = blocked ? 'Disponível em Chuva e Temperatura: para o índice, 7 dias é pouco tempo' : 'Últimos 7 dias';
+    }
+    if (blocked && state.window === SHORT_WINDOW) state.window = 30;
+    $$('#brWindow button').forEach((x) => x.classList.toggle('on', Number(x.dataset.w) === state.window));
+  }
   $$('#brMetric button').forEach((b) =>
     b.addEventListener('click', () => {
       $$('#brMetric button').forEach((x) => x.classList.toggle('on', x === b));
       state.metric = b.dataset.m;
+      syncWindows();
       recompute();
     }),
   );
   $$('#brWindow button').forEach((b) =>
     b.addEventListener('click', () => {
-      $$('#brWindow button').forEach((x) => x.classList.toggle('on', x === b));
+      if (b.disabled) return;
       state.window = Number(b.dataset.w);
+      syncWindows();
       recompute();
     }),
   );
+  syncWindows();
   $$('#brRegions button').forEach((b) => {
     b.classList.toggle('on', b.dataset.r === '');
     b.addEventListener('click', () => {

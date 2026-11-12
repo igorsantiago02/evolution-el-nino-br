@@ -420,3 +420,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 26px; }
   .brand { font-size: 15.5px; gap: 8px; }
   .brand img { width: 30px; height: 30px; }
 }
+
+/* botão de janela indisponível para o indicador atual (ex.: 7 dias no índice) */
+.seg button:disabled { opacity: 0.38; cursor: not-allowed; }
