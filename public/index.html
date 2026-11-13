@@ -23,6 +23,7 @@
       <a href="#evolucao">Evolução</a>
       <a href="#comparativo">Comparativo</a>
       <a href="#brasil">Estados do BR</a>
+      <a href="#mar">Nosso mar</a>
       <a href="#satelite">Satélite</a>
       <a href="#fontes">Fontes</a>
     </nav>
@@ -206,8 +207,8 @@
             <button type="button" data-m="temp">Temperatura</button>
           </div>
           <div class="seg" id="brWindow" role="group" aria-label="Janela de tempo">
-            <button type="button" data-w="7" class="on">7 dias</button>
-            <button type="button" data-w="30">30 dias</button>
+            <button type="button" data-w="7">7 dias</button>
+            <button type="button" data-w="30" class="on">30 dias</button>
             <button type="button" data-w="60">60 dias</button>
             <button type="button" data-w="90">90 dias</button>
           </div>
@@ -240,6 +241,25 @@
     </section>
 
     <!-- ============ RIOS ============ -->
+    <section id="mar" class="block hidden">
+      <div class="block-head">
+        <div>
+          <h2>O mar na nossa costa</h2>
+          <p class="sub">Temperatura da superfície do mar no Atlântico tropical e no litoral do Brasil, comparada com o normal (1991–2020) e com os mesmos dias de anos anteriores. Dados de satélite da NOAA, de <span id="marDate">—</span>.</p>
+          <p class="mar-lead" id="marLead"></p>
+        </div>
+      </div>
+      <div class="mar-layout">
+        <div class="mar-map-wrap">
+          <div class="mar-map" id="marMap"></div>
+          <div class="colorbar mar-colorbar"><span>mais frio</span><div class="bar" id="marBar"></div><span>mais quente</span><div class="ticks"><i>−4</i><i>−2</i><i>0</i><i>+2</i><i>+4 °C</i></div></div>
+        </div>
+        <aside class="mar-side" id="marAtl"></aside>
+      </div>
+      <div class="mar-grid" id="marCards"></div>
+      <p class="note">Cada trecho é a média da faixa de mar até cerca de 100 km da costa. Nos gráficos, a linha mostra quantos °C a água está acima (ou abaixo) do normal, nos últimos 4 meses e nos mesmos dias de 2023, 2015 e do ano passado. Diferença em relação à média de 1991–2020 para o mesmo dia do ano (NOAA Coral Reef Watch, CoralTemp, ~5 km; o dado chega com cerca de uma semana de atraso). No mar, poucos décimos de grau já fazem diferença: +1 °C sustentado por semanas é bastante.</p>
+    </section>
+
     <section id="rios" class="block hidden">
       <div class="block-head">
         <div>
@@ -319,6 +339,7 @@
   <script type="module" src="/js/presenca.js"></script>
   <script type="module" src="/js/menu.js"></script>
   <script type="module" src="/js/rivers.js"></script>
+  <script type="module" src="/js/mar.js"></script>
   <script type="module" src="/js/outlook.js"></script>
 </body>
 </html>

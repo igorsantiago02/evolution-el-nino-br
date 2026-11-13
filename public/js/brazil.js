@@ -313,8 +313,8 @@ async function loadAlerts() {
 
 export async function initBrazil(ctx) {
   const { brGeo: geo, climate } = ctx;
-  // o mapa abre em Influência + 7 dias (a semana mais recente); o cartão do topo usa sempre o índice de 30 dias
-  const state = { metric: 'influence', window: 7, region: '', selected: null, metrics: {}, alertsOn: false };
+  // o mapa abre em Influência + 30 dias (o El Niño age em semanas e meses; 7 dias oscila demais); o cartão do topo usa sempre 30 dias
+  const state = { metric: 'influence', window: 30, region: '', selected: null, metrics: {}, alertsOn: false };
   const SUMMARY_WINDOW = 30;
   const alerts = await loadAlerts();
   SENS = await fetch('/ref/sensibilidade.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);

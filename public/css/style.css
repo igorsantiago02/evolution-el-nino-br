@@ -470,3 +470,52 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 26px; }
 .exp-card h4 { margin: 0 0 6px; font-size: 15px; color: var(--accent-2); }
 .exp-card p { margin: 6px 0 0; font-size: 13.5px; color: var(--text-2); line-height: 1.45; }
 .exp-card b { color: var(--text); }
+
+/* ---------- mar ---------- */
+.mar-lead { margin: 10px 0 0; font-size: 16px; color: var(--text-2); }
+.mar-lead b { color: var(--text); }
+.mar-layout { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; }
+.mar-map-wrap { border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--surface); }
+.mar-map { height: 560px; background: #0b0d14; }
+.mar-colorbar { margin: 0; padding: 10px 14px 12px; }
+.mar-overlay { image-rendering: auto; }
+.mar-label div { width: max-content; transform: translate(-50%, -50%); font: 800 12px/1 var(--font); color: #fff; background: rgba(11, 13, 20, 0.82); border: 1px solid var(--line); padding: 4px 7px; border-radius: 8px; white-space: nowrap; cursor: pointer; }
+.mar-label div.warm { color: #ffb08a; }
+.mar-label div.cold { color: #9cc0ff; }
+.leaflet-tooltip.mar-box-tip { background: rgba(11, 13, 20, 0.75); color: #e8ecf4; border: 0; box-shadow: none; font-weight: 700; font-size: 11px; }
+.leaflet-tooltip.mar-box-tip::before { display: none; }
+.mar-side { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 18px 20px; }
+.mar-side h3 { font-size: 18px; }
+.mar-side .sub { margin: 6px 0 12px; }
+.mar-atl-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; color: var(--text-2); }
+.mar-atl-row b { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mar-atl-row.big b { font-size: 22px; }
+.mar-atl-row small { color: var(--text-3); font-weight: 400; }
+.mar-read { margin: 12px 0 8px; font-size: 14.5px; line-height: 1.5; }
+.warm { color: #ff8a6a; }
+.cold { color: #8fb5ff; }
+.mar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-top: 18px; }
+.mar-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; scroll-margin-top: 90px; }
+.mar-head h3 { font-size: 16px; }
+.mar-now { margin-top: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mar-now b { font-size: 30px; font-weight: 800; }
+.mar-now .chip { font-size: 12.5px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
+.mar-now .chip.warm { color: #ffb08a; background: rgba(255, 122, 58, 0.14); }
+.mar-now .chip.cold { color: #9cc0ff; background: rgba(90, 141, 255, 0.14); }
+.mar-cmp { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+.mar-cmp caption { text-align: left; color: var(--text-3); font-size: 12px; padding-bottom: 4px; }
+.mar-cmp td { padding: 3px 0; }
+.mar-cmp td:first-child { color: var(--text-2); white-space: nowrap; padding-right: 8px; }
+.mar-cmp td:nth-child(2) { width: 100%; }
+.mar-cmp td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; padding-left: 8px; }
+.mar-cmp i { display: block; height: 6px; border-radius: 3px; width: var(--w); background: var(--c); }
+.mar-cmp tr.now td { color: var(--text); font-weight: 800; }
+.mar-chart { height: 180px; margin-top: 10px; }
+@media (max-width: 1080px) {
+  .mar-layout { grid-template-columns: 1fr; }
+  .mar-map { height: 440px; }
+}
+@media (max-width: 560px) {
+  .mar-map { height: 380px; }
+  .mar-grid { grid-template-columns: 1fr; }
+}

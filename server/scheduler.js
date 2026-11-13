@@ -8,6 +8,7 @@ import { fetchGibsTimes } from './sources/gibs.js';
 import * as inmet from './sources/inmet.js';
 import * as samet from './sources/samet.js';
 import * as merge from './sources/merge.js';
+import { fetchCoast } from './sources/coast.js';
 import * as ana from './sources/ana.js';
 import { FRAMES_DIR, ROOT, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
 
@@ -333,6 +334,14 @@ async function jobRivers() {
   };
 }
 
+// ---------- temperatura do mar na costa do Brasil ----------
+async function jobMar(report) {
+  const coast = await fetchCoast(report);
+  await writeJSON('coast-sst.json', coast);
+  const missing = coast.segments[0].compare.filter((c) => !c.series.length).map((c) => c.y);
+  return { dia: coast.date, trechos: coast.segments.length, aviso: missing.length ? `sem comparação com ${missing.join(', ')} nesta coleta` : null };
+}
+
 // ---------- INMET (avisos) ----------
 async function jobInmet() {
   const alerts = await inmet.fetchAlerts();
@@ -347,6 +356,7 @@ export const JOBS = {
   gibs: { fn: jobGibs, every: 0.25 * HOUR, label: 'NASA GIBS — imagens de satélite' },
   inmet: { fn: jobInmet, every: 0.5 * HOUR, label: 'INMET — avisos meteorológicos ativos' },
   rios: { fn: jobRivers, every: 6 * HOUR, label: 'ANA — nível dos rios do Norte e do Nordeste' },
+  mar: { fn: jobMar, every: 12 * HOUR, label: 'NOAA Coral Reef Watch — temperatura do mar na costa do Brasil' },
 };
 
 export async function runAll() {
