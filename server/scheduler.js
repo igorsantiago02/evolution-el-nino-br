@@ -7,6 +7,7 @@ import * as br from './sources/brazil.js';
 import { fetchGibsTimes } from './sources/gibs.js';
 import * as inmet from './sources/inmet.js';
 import * as samet from './sources/samet.js';
+import * as merge from './sources/merge.js';
 import * as ana from './sources/ana.js';
 import { FRAMES_DIR, ROOT, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
 
@@ -49,6 +50,8 @@ async function jobCpc() {
   if (roni.status === 'fulfilled') await writeJSON('roni.json', roni.value);
   if (outlook.status === 'fulfilled') await writeJSON('enso-outlook.json', { ...outlook.value, issued: enso.value?.issued ?? null, fetched: new Date().toISOString() });
   else log('cpc', `previsão ENSO: ${outlook.reason?.message}`);
+  const atlantic = await cpc.fetchAtlantic().catch((e) => (log('cpc', `Atlântico: ${e.message}`), null));
+  if (atlantic) await writeJSON('atlantic.json', { ...atlantic, fetched: new Date().toISOString() });
   const failed = [oni, weekly, enso].filter((r) => r.status === 'rejected');
   if (failed.length === 3) throw failed[0].reason;
   const lastOni = oni.value?.at(-1);
@@ -214,38 +217,78 @@ async function jobBrazil(report) {
       n: idx.length,
     };
   }
-  // remove dias finais ainda sem dados (latência do MERRA-2)
-  let last = dates.length - 1;
-  while (last > 0 && Object.values(states).every((s) => s.p[last] == null)) last--;
-  for (const s of Object.values(states)) for (const k of ['p', 't', 'pn', 'tn']) s[k] = s[k].slice(0, last + 1);
-  const days = dates.slice(0, last + 1);
+  // último dia com dado do NASA POWER (o MERRA-2 chega com alguns dias de atraso)
+  let lastPower = dates.length - 1;
+  while (lastPower > 0 && Object.values(states).every((s) => s.p[lastPower] == null)) lastPower--;
+
+  const mean = (vals) => {
+    const v = vals.filter((x) => x != null);
+    return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100) / 100 : null;
+  };
+  // último dia em que a fonte do CPTEC cobre pelo menos 80% dos pontos; exige 90% dos dias até lá e que não esteja parada
+  const lastCovered = (daily, name) => {
+    const ok = dates.map((d) => !!daily[d] && Object.keys(daily[d]).length >= points.length * 0.8);
+    const lastOk = ok.lastIndexOf(true);
+    const covered = ok.slice(0, lastOk + 1).filter(Boolean).length;
+    if (lastOk < 0 || covered < (lastOk + 1) * 0.9) throw new Error(`${name} cobre só ${covered} de ${lastOk + 1} dias`);
+    if (lastOk < lastPower - 3) throw new Error(`${name} parado em ${dates[lastOk]}`);
+    return lastOk;
+  };
+  const notes = [];
 
   // temperatura do SAMeT (CPTEC/INPE), mais fiel ao Brasil; o NASA POWER fica de reserva
   let tempSource = 'power';
-  let tempNote = null;
+  let lastTemp = lastPower;
   try {
     const sclim = await samet.climatology();
-    const daily = await samet.updateDaily(points, days, report);
-    const covered = days.filter((d) => daily[d] && Object.keys(daily[d]).length >= points.length * 0.8).length;
-    if (covered < days.length * 0.9) throw new Error(`SAMeT cobre só ${covered} de ${days.length} dias`);
+    const daily = await samet.updateDaily(points, dates, report);
+    lastTemp = lastCovered(daily, 'SAMeT');
     for (const f of geo.features) {
       const uf = f.properties.uf;
       const keys = points.filter((p) => p.uf === uf && sclim[p.key]).map((p) => p.key);
-      const mean = (vals) => {
-        const v = vals.filter((x) => x != null);
-        return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100) / 100 : null;
-      };
-      states[uf].t = days.map((d) => mean(keys.map((k) => daily[d]?.[k])));
-      states[uf].tn = days.map((d) => mean(keys.map((k) => br.dailyNormal(sclim[k], d))));
+      states[uf].t = dates.map((d) => mean(keys.map((k) => daily[d]?.[k])));
+      states[uf].tn = dates.map((d) => mean(keys.map((k) => br.dailyNormal(sclim[k], d))));
     }
     tempSource = 'samet';
   } catch (err) {
-    tempNote = String(err.message || err);
-    log('brazil', `SAMeT indisponível (${tempNote}); temperatura do NASA POWER`);
+    notes.push(String(err.message || err));
+    log('brazil', `SAMeT indisponível (${notes.at(-1)}); temperatura do NASA POWER`);
   }
 
-  await writeJSON('br-climate.json', { updated: new Date().toISOString(), tempSource, dates: days, states });
-  return { ultimoDia: dates[last], pontos: okSeries.length, temperatura: tempSource === 'samet' ? 'SAMeT/CPTEC' : 'NASA POWER', aviso: tempNote };
+  // chuva do MERGE (CPTEC/INPE): satélite corrigido pelos pluviômetros do Brasil; o NASA POWER fica de reserva
+  let rainSource = 'power';
+  let lastRain = lastPower;
+  let spi = null;
+  try {
+    const mseed = await merge.seed();
+    const daily = await merge.updateDaily(points, dates, report);
+    lastRain = lastCovered(daily, 'MERGE');
+    for (const f of geo.features) {
+      const uf = f.properties.uf;
+      const keys = points.filter((p) => p.uf === uf && mseed.points[p.key]).map((p) => p.key);
+      states[uf].p = dates.map((d) => mean(keys.map((k) => daily[d]?.[k])));
+      states[uf].pn = dates.map((d) => mean(keys.map((k) => br.dailyNormal(mseed.points[k], d))));
+    }
+    rainSource = 'merge';
+    spi = mseed.spi;
+  } catch (err) {
+    notes.push(String(err.message || err));
+    log('brazil', `MERGE indisponível (${notes.at(-1)}); chuva do NASA POWER`);
+  }
+
+  // a série vai até o último dia em que chuva e temperatura já chegaram
+  const last = Math.min(lastRain, lastTemp);
+  for (const s of Object.values(states)) for (const k of ['p', 't', 'pn', 'tn']) s[k] = s[k].slice(0, last + 1);
+  const days = dates.slice(0, last + 1);
+
+  await writeJSON('br-climate.json', { updated: new Date().toISOString(), tempSource, rainSource, spi, dates: days, states });
+  return {
+    ultimoDia: dates[last],
+    pontos: okSeries.length,
+    temperatura: tempSource === 'samet' ? 'SAMeT/CPTEC' : 'NASA POWER',
+    chuva: rainSource === 'merge' ? 'MERGE/CPTEC' : 'NASA POWER',
+    aviso: notes.length ? notes.join(' · ') : null,
+  };
 }
 
 // ---------- NASA GIBS ----------
@@ -288,7 +331,7 @@ async function jobInmet() {
 export const JOBS = {
   cpc: { fn: jobCpc, every: 6 * HOUR, label: 'NOAA CPC — ONI, índices semanais e alerta ENSO' },
   sst: { fn: jobSst, every: 3 * HOUR, label: 'NOAA Coral Reef Watch — TSM diária global' },
-  brazil: { fn: jobBrazil, every: 12 * HOUR, label: 'SAMeT/CPTEC + NASA POWER + IBGE — temperatura e chuva por estado' },
+  brazil: { fn: jobBrazil, every: 12 * HOUR, label: 'SAMeT e MERGE (CPTEC/INPE) + NASA POWER + IBGE — temperatura e chuva por estado' },
   gibs: { fn: jobGibs, every: 0.25 * HOUR, label: 'NASA GIBS — imagens de satélite' },
   inmet: { fn: jobInmet, every: 0.5 * HOUR, label: 'INMET — avisos meteorológicos ativos' },
   rios: { fn: jobRivers, every: 6 * HOUR, label: 'ANA — nível dos rios do Norte e do Nordeste' },

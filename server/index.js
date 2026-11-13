@@ -84,6 +84,7 @@ const API = {
   '/api/enso-status': (req, res) => sendDataFile(req, res, 'enso-status.json'),
   '/api/enso-outlook': (req, res) => sendDataFile(req, res, 'enso-outlook.json'),
   '/api/roni': (req, res) => sendDataFile(req, res, 'roni.json'),
+  '/api/atlantic': (req, res) => sendDataFile(req, res, 'atlantic.json'),
   '/api/nino-daily': (req, res) => sendDataFile(req, res, 'nino-daily.json'),
   '/api/brazil/geo': (req, res) => sendDataFile(req, res, 'br-states.json'),
   '/api/brazil/climate': (req, res) => sendDataFile(req, res, 'br-climate.json'),

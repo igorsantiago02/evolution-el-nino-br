@@ -21,22 +21,101 @@ const noScore = (m) => m.cat === OPPOSITE || m.cat === OFFSEASON;
 // (public/ref/sensibilidade.json). O efeito do El Niño muda com a época do ano, então o peso da chuva e da
 // temperatura no índice segue o trimestre do período analisado. Sem o arquivo, valem os perfis fixos do servidor.
 let SENS = null;
+// Atlântico tropical (/api/atlantic): gradiente norte − sul dos últimos 3 meses. Onde ele pesa na chuva de forma
+// significativa, a parte da chuva que ele explica é descontada antes de medir o El Niño.
+let ATL = null;
 const fmt2s = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2).replace('.', ',')}`;
 const SEAS_CODES = ['DJF', 'JFM', 'FMA', 'MAM', 'AMJ', 'MJJ', 'JJA', 'JAS', 'ASO', 'SON', 'OND', 'NDJ'];
 const SEAS_PT = ['dez–fev', 'jan–mar', 'fev–abr', 'mar–mai', 'abr–jun', 'mai–jul', 'jun–ago', 'jul–set', 'ago–out', 'set–nov', 'out–dez', 'nov–jan'];
+// ---------- SPI (Índice de Precipitação Padronizado, McKee et al. 1993) ----------
+// Mede o quanto a chuva do período é rara para aquele estado e aquela época: 0 = normal; −1 = seco como 1 a cada 6 anos;
+// −1,5 = 1 a cada 15; −2 = 1 a cada 40 (e o mesmo para o lado chuvoso). Os parâmetros da distribuição gama vêm do
+// histórico do MERGE/CPTEC (junto com /api/brazil/climate). Para janelas menores que 30 dias a forma da gama é
+// reduzida na proporção dos dias (soma de períodos independentes), o que deixa a semana mais difícil de pontuar.
+const SPI_FULL = 1.5; // SPI a partir do qual a chuva dá nota máxima
+function lgamma(x) {
+  const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let y = x;
+  let t = x + 5.5;
+  t -= (x + 0.5) * Math.log(t);
+  let s = 1.000000000190015;
+  for (const k of c) s += k / ++y;
+  return -t + Math.log((2.5066282746310005 * s) / x);
+}
+/** Gama incompleta regularizada P(a, x). */
+function gammaP(a, x) {
+  if (x <= 0) return 0;
+  if (x < a + 1) {
+    let sum = 1 / a;
+    let term = sum;
+    for (let n = 1; n < 500; n++) {
+      term *= x / (a + n);
+      sum += term;
+      if (Math.abs(term) < Math.abs(sum) * 1e-12) break;
+    }
+    return sum * Math.exp(-x + a * Math.log(x) - lgamma(a));
+  }
+  let b = x + 1 - a;
+  let c = 1e300;
+  let d = 1 / b;
+  let h = d;
+  for (let i = 1; i < 500; i++) {
+    const an = -i * (i - a);
+    b += 2;
+    d = an * d + b;
+    if (Math.abs(d) < 1e-300) d = 1e-300;
+    c = b + an / c;
+    if (Math.abs(c) < 1e-300) c = 1e-300;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < 1e-12) break;
+  }
+  return 1 - Math.exp(-x + a * Math.log(x) - lgamma(a)) * h;
+}
+/** Inversa da normal padrão (Acklam). */
+function normInv(p) {
+  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+  const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+  const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+  const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+  if (p < 0.02425) {
+    const q = Math.sqrt(-2 * Math.log(p));
+    return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+  }
+  if (p > 1 - 0.02425) return -normInv(1 - p);
+  const q = p - 0.5;
+  const r = q * q;
+  return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+}
+/** SPI da razão chuva/normal de um período de `days` dias centrado em `mid` (AAAA-MM-DD). Sem parâmetros → null. */
+export function spiOf(climate, uf, ratio, days, mid, PN) {
+  // parâmetros do acumulado de 1, 2 ou 3 meses mais próximo da janela (guardados pelo mês em que o bloco começa)
+  const n = days <= 45 ? 1 : days <= 75 ? 2 : 3;
+  const month = Number(mid.slice(5, 7)) - 1;
+  const first = n === 1 ? month : n === 3 ? (month + 11) % 12 : Number(mid.slice(8, 10)) >= 16 ? month : (month + 11) % 12;
+  const par = climate.spi?.[uf]?.[n]?.[first];
+  if (!par || !(ratio >= 0)) return null;
+  const [shape, scale, zero] = par;
+  const k = days / (30 * n);
+  const x = Math.max(ratio, PN > 0 ? 1 / PN : 0.01); // menos de 1 mm no período conta como 1 mm
+  const H = zero ** k + (1 - zero ** k) * gammaP(shape * k, x / (scale / k));
+  return clamp(normInv(clamp(H, 0.0014, 0.9986)), -3, 3);
+}
+
 const R_MIN = 0.3; // |r| a partir do qual a relação é estatisticamente significativa (n = 44, p < 0,05)
 function effective(props, climate, from, to) {
   const est = SENS?.estados?.[props.uf];
   if (!est) return { pSign: props.pSign, pSens: props.pSens, tSens: props.tSens, measured: false };
   const mid = climate.dates[Math.round((from + to) / 2)];
   const season = SEAS_CODES[Number(mid.slice(5, 7)) - 1];
-  const [rp, rt] = est[season];
+  const [rp, rt, , rg = 0, bg = 0] = est[season];
   const pSign = Math.abs(rp) >= R_MIN ? Math.sign(rp) : 0;
   // peso: 0 abaixo de r = 0,2 (sem relação), 1 a partir de r = 0,6 (relação forte)
   const weight = (r) => clamp((r - 0.2) / 0.4, 0, 1);
   // trimestre do ano em que a chuva do estado mais responde ao El Niño (só onde chove pelo menos 90 mm no trimestre)
   const best = SEAS_CODES.map((c) => ({ season: c, r: est[c][0], clim: est[c][2] })).filter((x) => x.clim >= 90).sort((a, b) => Math.abs(b.r) - Math.abs(a.r))[0] ?? null;
-  return { pSign, pSens: pSign ? weight(Math.abs(rp)) : 0, tSens: weight(rt), rp, rt, season, best, measured: true };
+  return { pSign, pSens: pSign ? weight(Math.abs(rp)) : 0, tSens: weight(rt), rp, rt, rg, bg, season, best, measured: true };
 }
 
 const PRECIP_BINS = [
@@ -75,7 +154,15 @@ export function computeMetrics(climate, props, windowDays, enso) {
   const informative = PN >= 30;
   const pct = PN > 0 ? (P / PN - 1) * 100 : null;
   const e = effective(props, climate, from, n - 1);
-  const pScore = informative && e.pSign && pct != null ? clamp((e.pSign * pct) / 60, -1, 1) : null;
+  // parte da anomalia de chuva explicada pelo Atlântico (regressão histórica): sai da conta do El Niño
+  const atl = ATL && e.measured && Math.abs(e.rg) >= R_MIN && informative && pct != null ? { grad: ATL.grad3, pct: e.bg * ATL.grad3, r: e.rg } : null;
+  const pctNino = atl ? pct - atl.pct : pct;
+  // chuva padronizada (SPI): o mesmo −30% é raro na Amazônia e comum no semiárido. Sem os parâmetros (chuva do NASA POWER
+  // de reserva), vale a regra antiga: anomalia percentual saturando em ±60%.
+  const mid = climate.dates[Math.round((from + n - 1) / 2)];
+  const spi = informative && pct != null ? spiOf(climate, props.uf, P / PN, n - from, mid, PN) : null;
+  const spiNino = spi == null ? null : atl ? spiOf(climate, props.uf, Math.max(0, 1 + pctNino / 100), n - from, mid, PN) : spi;
+  const pScore = !informative || !e.pSign || pct == null ? null : spiNino != null ? clamp((e.pSign * spiNino) / SPI_FULL, -1, 1) : clamp((e.pSign * pctNino) / 60, -1, 1);
   // aquecimento de fundo descontado: depende da climatologia da fonte de temperatura
   const baseline = WARMING_BASELINE[climate.tempSource] ?? WARMING_BASELINE.power;
   // frio não "desmente" o El Niño tanto quanto o calor o confirma: limite inferior de −0,5
@@ -106,23 +193,35 @@ export function computeMetrics(climate, props, windowDays, enso) {
     temp: tScore == null ? null : Math.round(tScore * wT * scale),
     baseline,
   };
-  return { P, PN, pct, informative, dT, pScore, tScore, combined, influence, cat, from, to: n - 1, parts, eff: e };
+  return { P, PN, pct, spi, informative, dT, pScore, tScore, combined, influence, cat, from, to: n - 1, parts, eff: e, atl };
 }
 
 /** Quadro "Por que essa nota": quantos pontos a chuva e a temperatura deram, e por que algo não entrou. */
+/** Quão rara é a chuva do período para o estado e a época (classes usuais do SPI). */
+function spiText(spi) {
+  const side = spi < 0 ? 'seco' : 'chuvoso';
+  const a = Math.abs(spi);
+  const txt = a < 0.5 ? 'dentro do normal' : a < 1 ? `um pouco ${side}` : a < 1.5 ? `${side}: acontece 1 a cada ~6 anos` : a < 2 ? `muito ${side}: 1 a cada ~15 anos` : `extremamente ${side}: 1 a cada 40 anos ou mais`;
+  return `SPI ${fmt2s(spi).replace(/(,\d)\d$/, '$1')}, ${txt}`;
+}
+
 function whyScore(p, m) {
   if (!m.parts) return '';
   // com o mapa em 7 dias (Chuva/Temperatura), a nota vem do índice de 30 dias: explica com os valores de 30 dias
-  const v = { pct: m.parts.pct ?? m.pct, dT: m.parts.dT ?? m.dT, PN: m.parts.PN ?? m.PN };
+  const v = { pct: m.parts.pct ?? m.pct, dT: m.parts.dT ?? m.dT, PN: m.parts.PN ?? m.PN, spi: m.parts.window ? m.parts.spi : m.spi };
   const pts = (n) => `<b class="${n > 0 ? 'pos' : n < 0 ? 'neg' : ''}">${n > 0 ? '+' : ''}${n} ${Math.abs(n) === 1 ? 'pt' : 'pts'}</b>`;
   const row = (label, value, note) => `<div class="why-row"><span class="why-l">${label}</span><span class="why-v">${value}</span><span class="why-n">${note}</span></div>`;
   let rain;
   if (m.parts.rain != null) {
-    const dir = m.parts.rain > 0 ? 'na direção do El Niño' : m.parts.rain < 0 ? 'ao contrário do El Niño' : 'perto do normal';
-    rain = row('Chuva', pts(m.parts.rain), `${signed(v.pct, 0)}%, ${dir}${m.eff.pSens < 0.5 ? ' · peso pequeno: nesta época o efeito do El Niño na chuva daqui é fraco' : ''}`);
+    const dir = v.spi != null && Math.abs(v.spi) < 0.5 ? 'diferença comum para a época, quase não pontua' : m.parts.rain > 0 ? 'na direção do El Niño' : m.parts.rain < 0 ? 'ao contrário do El Niño' : 'perto do normal';
+    rain = row('Chuva', pts(m.parts.rain), `${signed(v.pct, 0)}%${v.spi == null ? '' : ` (${spiText(v.spi)})`}, ${dir}${m.eff.pSens < 0.5 ? ' · peso pequeno: nesta época o efeito do El Niño na chuva daqui é fraco' : ''}`);
   } else if (!m.eff.pSign)
     rain = row('Chuva', '<b>não entra</b>', m.eff.measured && m.eff.best && Math.abs(m.eff.best.r) >= 0.45 ? `nesta época o El Niño não tem efeito confiável na chuva daqui; o efeito é mais forte em ${SEAS_PT[SEAS_CODES.indexOf(m.eff.best.season)]}` : 'aqui o El Niño não tem um efeito confiável na chuva');
   else rain = row('Chuva', '<b>não entra</b>', `época seca (normal de só ${Math.round(v.PN)} mm no período): não dá para medir`);
+  if (m.atl && !m.parts.window) {
+    const side = Math.abs(m.atl.pct) < 3 ? 'praticamente neutro agora' : `explica cerca de ${signed(m.atl.pct, 0)}% da chuva; essa parte foi descontada`;
+    rain += row('Atlântico', `<b>${signed(m.atl.pct, 0)}%</b>`, `gradiente norte − sul de ${fmt2s(m.atl.grad)} °C: ${side} (nesta época o Atlântico também pesa na chuva daqui, r = ${fmt2s(m.atl.r)})`);
+  }
   let temp;
   if (m.parts.temp != null) {
     const above = v.dT - m.parts.baseline;
@@ -138,7 +237,7 @@ function whyScore(p, m) {
     );
   const total = noScore(m) ? '—' : `${Math.max(0, m.influence)} de 100`;
   return `<div class="why"><div class="why-h">Por que essa nota?${m.parts.window ? ` <small>(índice de ${m.parts.window} dias)</small>` : ''} <span>${total}</span></div>${rain}${temp}
-    <div class="why-f">${m.eff.measured ? `Os pesos vêm de 45 anos de dados (1981–2025): nesta época (${SEAS_PT[SEAS_CODES.indexOf(m.eff.season)]}), a relação do El Niño com a chuva daqui é r = ${fmt2s(m.eff.rp)} e com a temperatura r = ${fmt2s(m.eff.rt)} (acima de 0,3 é significativa). ` : ''}A soma é ajustada pela intensidade atual do El Niño e pela confiança do sinal no estado. Abaixo de 20 = sem sinal claro; 20 = sinais iniciais; 40 = moderada; 65 = forte.</div></div>`;
+    <div class="why-f">${m.eff.measured ? `Os pesos vêm de 45 anos de dados (1981–2025): nesta época (${SEAS_PT[SEAS_CODES.indexOf(m.eff.season)]}), a relação do El Niño com a chuva daqui é r = ${fmt2s(m.eff.rp)} e com a temperatura r = ${fmt2s(m.eff.rt)} (acima de 0,3 é significativa; a temperatura responde ao El Niño de 3 meses antes). ` : ''}${v.spi == null ? '' : 'A chuva é medida pelo SPI (quão rara ela é para o estado nesta época, pelo histórico do MERGE/CPTEC); a nota máxima vem com SPI de 1,5. '}A soma é ajustada pela intensidade atual do El Niño e pela confiança do sinal no estado. Abaixo de 20 = sem sinal claro; 20 = sinais iniciais; 40 = moderada; 65 = forte.</div></div>`;
 }
 
 function interpret(props, m, windowDays) {
@@ -192,12 +291,13 @@ export async function initBrazil(ctx) {
   const SUMMARY_WINDOW = 30;
   const alerts = await loadAlerts();
   SENS = await fetch('/ref/sensibilidade.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  ATL = await fetch('/api/atlantic', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const alertsOf = (uf) => (alerts || []).filter((a) => a.ufs.includes(uf));
 
   const map = L.map('brMap', { zoomSnap: 0.25, minZoom: 3, maxZoom: 10, attributionControl: true, zoomControl: true, scrollWheelZoom: false });
   touchFriendlyMap(map);
   L.tileLayer(`${ESRI}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
-    attribution: 'Mapa base: Esri · Malha: IBGE · Temperatura: SAMeT/CPTEC · Chuva: NASA POWER · Avisos: INMET',
+    attribution: 'Mapa base: Esri · Malha: IBGE · Temperatura e chuva: SAMeT e MERGE (CPTEC/INPE) · Avisos: INMET',
     maxNativeZoom: 16,
   }).addTo(map);
   map.createPane('labels');
@@ -357,7 +457,7 @@ export async function initBrazil(ctx) {
       // em Influência com 7 dias, tudo usa a semana
       if (m && state.window < 30 && state.metric !== 'influence') {
         const base = computeMetrics(climate, f.properties, 30, ctx.ensoNow);
-        Object.assign(m, { influence: base.influence, cat: base.cat, combined: base.combined, parts: { ...base.parts, window: 30, pct: base.pct, dT: base.dT, PN: base.PN } });
+        Object.assign(m, { influence: base.influence, cat: base.cat, combined: base.combined, parts: { ...base.parts, window: 30, spi: base.spi, pct: base.pct, dT: base.dT, PN: base.PN } });
       }
       state.metrics[f.properties.uf] = m;
     }
@@ -424,7 +524,7 @@ export async function initBrazil(ctx) {
       <div class="state-chart" id="stPrecip"></div>
       <h4 style="margin:10px 0 2px;font-size:13px">Temperatura média diária x normal</h4>
       <div class="state-chart" id="stTemp"></div>
-      <p class="note">${s.n} pontos de medição dentro do estado (marcados no mapa). ${climate.tempSource === 'samet' ? 'Temperatura: SAMeT/CPTEC-INPE (estações, ~5 km), normal 2000–2023. Chuva: NASA POWER/MERRA-2, normal 1991–2020.' : 'Dados diários NASA POWER/MERRA-2; normal 1991–2020.'}</p>`;
+      <p class="note">${s.n} pontos de medição dentro do estado (marcados no mapa). ${climate.tempSource === 'samet' ? 'Temperatura: SAMeT/CPTEC-INPE (estações, ~5 km), normal 2000–2023.' : 'Temperatura: NASA POWER/MERRA-2, normal 1991–2020.'} ${climate.rainSource === 'merge' ? 'Chuva: MERGE/CPTEC-INPE (satélite corrigido por pluviômetros, ~10 km), normal 1998–2025.' : 'Chuva: NASA POWER/MERRA-2, normal 1991–2020.'}</p>`;
     $('#brClose').addEventListener('click', clearSelection);
 
     const dates = climate.dates.slice(m.from, m.to + 1);

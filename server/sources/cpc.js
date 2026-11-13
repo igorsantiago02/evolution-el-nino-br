@@ -122,3 +122,19 @@ export async function fetchOutlook() {
     sources: { strengths: STRENGTHS_URL, outlook: OUTLOOK_URL },
   };
 }
+
+// ---------- Atlântico tropical ----------
+export const ATLANTIC_URL = 'https://www.cpc.ncep.noaa.gov/data/indices/sstoi.atl.indices';
+
+/** Anomalias mensais de TSM do Atlântico tropical norte e sul; o gradiente (norte − sul) desloca a faixa de chuva do Nordeste. */
+export async function fetchAtlantic() {
+  const text = await fetchText(ATLANTIC_URL);
+  const rows = [];
+  for (const line of text.split(/\r?\n/)) {
+    const f = line.trim().split(/\s+/).map(Number);
+    if (f.length >= 6 && f[0] > 1900 && f.every(Number.isFinite)) rows.push({ y: f[0], m: f[1], natl: f[3], satl: f[5], grad: Math.round((f[3] - f[5]) * 100) / 100 });
+  }
+  if (rows.length < 100) throw new Error('Atlântico: arquivo com formato inesperado');
+  const last3 = rows.slice(-3);
+  return { months: rows.slice(-36), grad3: Math.round((last3.reduce((a, r) => a + r.grad, 0) / last3.length) * 100) / 100, until: `${rows.at(-1).y}-${String(rows.at(-1).m).padStart(2, '0')}` };
+}
