@@ -59,3 +59,66 @@ export async function fetchStatus() {
     url: DISCUSSION_URL,
   };
 }
+
+// ---------- previsão oficial (índice relativo, RONI) ----------
+export const RONI_URL = 'https://www.cpc.ncep.noaa.gov/data/indices/RONI.ascii.txt';
+export const STRENGTHS_URL = 'https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso/roni/strengths/';
+export const OUTLOOK_URL = 'https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso/roni/outlook/';
+const SEASON_CODES = ['DJF', 'JFM', 'FMA', 'MAM', 'AMJ', 'MJJ', 'JJA', 'JAS', 'ASO', 'SON', 'OND', 'NDJ'];
+
+/** Relative Oceanic Niño Index: o Niño 3.4 descontado o aquecimento médio dos trópicos; é o índice da previsão oficial. */
+export async function fetchRONI() {
+  const text = await fetchText(RONI_URL);
+  const rows = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z]{3})\s+(\d{4})\s+(-?[\d.]+)\s*$/);
+    if (m) rows.push({ s: m[1], y: Number(m[2]), v: Number(m[3]) });
+  }
+  if (rows.length < 100) throw new Error('RONI: arquivo com formato inesperado');
+  return rows;
+}
+
+/** Linhas "OND Oct Nov Dec n n n …" de uma tabela do CPC, com exatamente `count` números. */
+function seasonRows(html, count) {
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&[#\w]+;/g, ' ').replace(/\s+/g, ' ');
+  const num = '-?[0-9]+(?:[.][0-9]+)?';
+  const re = new RegExp(`(?:^| )(${SEASON_CODES.join('|')}) [A-Z][a-z]{2} [A-Z][a-z]{2} [A-Z][a-z]{2}((?: ${num}){${count}})(?! -?[0-9])`, 'g');
+  return [...text.matchAll(re)].map((m) => ({ s: m[1], nums: m[2].trim().split(' ').map(Number) }));
+}
+
+/** Dá o ano de cada trimestre previsto (pelo mês central; DJF leva o ano de janeiro, como no ONI). */
+function withYears(rows, now = new Date()) {
+  let y = null;
+  let prev = -1;
+  return rows.map((r) => {
+    const idx = SEASON_CODES.indexOf(r.s);
+    if (y == null) {
+      // o primeiro trimestre da tabela é o que está em curso: escolhe o ano em que o mês central fica mais perto de hoje
+      const cands = [now.getUTCFullYear() - 1, now.getUTCFullYear(), now.getUTCFullYear() + 1];
+      y = cands.reduce((best, c) => (Math.abs(Date.UTC(c, idx, 15) - now) < Math.abs(Date.UTC(best, idx, 15) - now) ? c : best));
+    } else if (idx < prev) y++;
+    prev = idx;
+    return { ...r, y };
+  });
+}
+
+/**
+ * Previsão oficial do CPC por trimestre:
+ *  - prob: chance (%) de cada faixa do índice [≤−2; −2…−1,5; −1,5…−1; −1…−0,5; neutro; 0,5…1; 1…1,5; 1,5…2; ≥2]
+ *  - pct: valor previsto do índice nos percentis [5, 15, 25, 50, 75, 85, 95]
+ */
+export async function fetchOutlook() {
+  const [strengths, outlook] = await Promise.all([fetchText(STRENGTHS_URL), fetchText(OUTLOOK_URL)]);
+  const probs = withYears(seasonRows(strengths, 9));
+  const pcts = withYears(seasonRows(outlook, 7));
+  if (probs.length < 5 || pcts.length < 5) throw new Error('Previsão ENSO: tabelas com formato inesperado');
+  for (const p of probs) {
+    const sum = p.nums.reduce((a, b) => a + b, 0);
+    if (sum < 95 || sum > 105) throw new Error(`Previsão ENSO: probabilidades de ${p.s} somam ${sum}%`);
+  }
+  const byKey = Object.fromEntries(pcts.map((p) => [`${p.s}${p.y}`, p.nums]));
+  return {
+    seasons: probs.map((p) => ({ s: p.s, y: p.y, prob: p.nums, pct: byKey[`${p.s}${p.y}`] ?? null })),
+    sources: { strengths: STRENGTHS_URL, outlook: OUTLOOK_URL },
+  };
+}

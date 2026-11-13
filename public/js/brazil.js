@@ -17,6 +17,28 @@ const OPPOSITE = { key: 'opposite', label: 'Padrão oposto ao El Niño', color: 
 const OFFSEASON = { key: 'offseason', label: 'Fora da época de influência', color: '#4b5068' };
 const noScore = (m) => m.cat === OPPOSITE || m.cat === OFFSEASON;
 
+// Sensibilidade medida: correlação 1981–2025 entre o ONI e a chuva/temperatura de cada estado, por trimestre
+// (public/ref/sensibilidade.json). O efeito do El Niño muda com a época do ano, então o peso da chuva e da
+// temperatura no índice segue o trimestre do período analisado. Sem o arquivo, valem os perfis fixos do servidor.
+let SENS = null;
+const fmt2s = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2).replace('.', ',')}`;
+const SEAS_CODES = ['DJF', 'JFM', 'FMA', 'MAM', 'AMJ', 'MJJ', 'JJA', 'JAS', 'ASO', 'SON', 'OND', 'NDJ'];
+const SEAS_PT = ['dez–fev', 'jan–mar', 'fev–abr', 'mar–mai', 'abr–jun', 'mai–jul', 'jun–ago', 'jul–set', 'ago–out', 'set–nov', 'out–dez', 'nov–jan'];
+const R_MIN = 0.3; // |r| a partir do qual a relação é estatisticamente significativa (n = 44, p < 0,05)
+function effective(props, climate, from, to) {
+  const est = SENS?.estados?.[props.uf];
+  if (!est) return { pSign: props.pSign, pSens: props.pSens, tSens: props.tSens, measured: false };
+  const mid = climate.dates[Math.round((from + to) / 2)];
+  const season = SEAS_CODES[Number(mid.slice(5, 7)) - 1];
+  const [rp, rt] = est[season];
+  const pSign = Math.abs(rp) >= R_MIN ? Math.sign(rp) : 0;
+  // peso: 0 abaixo de r = 0,2 (sem relação), 1 a partir de r = 0,6 (relação forte)
+  const weight = (r) => clamp((r - 0.2) / 0.4, 0, 1);
+  // trimestre do ano em que a chuva do estado mais responde ao El Niño (só onde chove pelo menos 90 mm no trimestre)
+  const best = SEAS_CODES.map((c) => ({ season: c, r: est[c][0], clim: est[c][2] })).filter((x) => x.clim >= 90).sort((a, b) => Math.abs(b.r) - Math.abs(a.r))[0] ?? null;
+  return { pSign, pSens: pSign ? weight(Math.abs(rp)) : 0, tSens: weight(rt), rp, rt, season, best, measured: true };
+}
+
 const PRECIP_BINS = [
   [-Infinity, -50, '#8c4a12', '≤ −50%  muito seco'],
   [-50, -25, '#c98a3a', '−50 a −25%'],
@@ -52,18 +74,20 @@ export function computeMetrics(climate, props, windowDays, enso) {
   dT = nT ? dT / nT : null;
   const informative = PN >= 30;
   const pct = PN > 0 ? (P / PN - 1) * 100 : null;
-  const pScore = informative && props.pSign && pct != null ? clamp((props.pSign * pct) / 60, -1, 1) : null;
+  const e = effective(props, climate, from, n - 1);
+  const pScore = informative && e.pSign && pct != null ? clamp((e.pSign * pct) / 60, -1, 1) : null;
   // aquecimento de fundo descontado: depende da climatologia da fonte de temperatura
   const baseline = WARMING_BASELINE[climate.tempSource] ?? WARMING_BASELINE.power;
   // frio não "desmente" o El Niño tanto quanto o calor o confirma: limite inferior de −0,5
   let tScore = dT == null ? null : clamp((dT - baseline) / 2.1, -0.5, 1);
   // Sul (El Niño = mais chuva): os dias ficam mais frescos justamente por causa da chuva e das nuvens,
   // então frio junto com chuva acima do normal não desconta pontos
-  const wetSignal = props.pSign > 0;
+  const wetSignal = e.pSign > 0;
   if (wetSignal && tScore != null && tScore < 0 && pScore != null && pScore > 0) tScore = null;
-  const wP = pScore == null ? 0 : props.pSens;
+  const wP = pScore == null ? 0 : e.pSens;
   // onde o El Niño traz calor e seca (Norte, Nordeste, Centro-Oeste), o calor conta mais, mesmo sem a chuva confirmar
-  const wT = tScore == null ? 0 : props.tSens * (wetSignal ? 0.5 : 0.8);
+  const wT = tScore == null || !e.tSens ? 0 : e.tSens * (wetSignal ? 0.5 : 0.8);
+  if (!wT) tScore = null;
   const combined = wP + wT ? ((pScore ?? 0) * wP + (tScore ?? 0) * wT) / (wP + wT) : 0;
   // confiança: estados com sinal só na temperatura (ou em estação seca) ficam limitados a ~60
   const confidence = 0.4 + 0.6 * Math.min(1, (wP + wT) / 1.5);
@@ -72,7 +96,9 @@ export function computeMetrics(climate, props, windowDays, enso) {
   // "padrão oposto" exige a chuva contrariando o El Niño; só um pouco de frio não basta
   let cat = combined < -0.15 && ensoFactor > 0 && pScore != null && pScore < 0 ? OPPOSITE : CATS.find((c) => influence >= c.min);
   // sem sinal porque é época seca num estado em que o El Niño age sobretudo na chuva (ex.: Ceará fora da quadra chuvosa)
-  if (cat.key === 'none' && !informative && props.pSign !== 0 && props.pSens >= 0.5) cat = OFFSEASON;
+  // (ou, com a sensibilidade medida: a chuva do estado responde forte ao El Niño em outro trimestre, não neste)
+  const offseason = e.measured ? (!informative || e.pSens < 0.25) && e.best && Math.abs(e.best.r) >= 0.45 && e.best.season !== e.season : !informative && props.pSign !== 0 && props.pSens >= 0.5;
+  if (cat.key === 'none' && offseason) cat = OFFSEASON;
   // pontos de cada parte (somam a nota): usados no quadro "Por que essa nota"
   const scale = wP + wT ? (100 * ensoFactor * confidence) / (wP + wT) : 0;
   const parts = {
@@ -80,7 +106,7 @@ export function computeMetrics(climate, props, windowDays, enso) {
     temp: tScore == null ? null : Math.round(tScore * wT * scale),
     baseline,
   };
-  return { P, PN, pct, informative, dT, pScore, tScore, combined, influence, cat, from, to: n - 1, parts };
+  return { P, PN, pct, informative, dT, pScore, tScore, combined, influence, cat, from, to: n - 1, parts, eff: e };
 }
 
 /** Quadro "Por que essa nota": quantos pontos a chuva e a temperatura deram, e por que algo não entrou. */
@@ -93,8 +119,9 @@ function whyScore(p, m) {
   let rain;
   if (m.parts.rain != null) {
     const dir = m.parts.rain > 0 ? 'na direção do El Niño' : m.parts.rain < 0 ? 'ao contrário do El Niño' : 'perto do normal';
-    rain = row('Chuva', pts(m.parts.rain), `${signed(v.pct, 0)}%, ${dir}${p.pSens < 0.5 ? ' · peso pequeno: aqui o efeito do El Niño na chuva é fraco' : ''}`);
-  } else if (!p.pSign) rain = row('Chuva', '<b>não entra</b>', 'aqui o El Niño não tem um efeito confiável na chuva');
+    rain = row('Chuva', pts(m.parts.rain), `${signed(v.pct, 0)}%, ${dir}${m.eff.pSens < 0.5 ? ' · peso pequeno: nesta época o efeito do El Niño na chuva daqui é fraco' : ''}`);
+  } else if (!m.eff.pSign)
+    rain = row('Chuva', '<b>não entra</b>', m.eff.measured && m.eff.best && Math.abs(m.eff.best.r) >= 0.45 ? `nesta época o El Niño não tem efeito confiável na chuva daqui; o efeito é mais forte em ${SEAS_PT[SEAS_CODES.indexOf(m.eff.best.season)]}` : 'aqui o El Niño não tem um efeito confiável na chuva');
   else rain = row('Chuva', '<b>não entra</b>', `época seca (normal de só ${Math.round(v.PN)} mm no período): não dá para medir`);
   let temp;
   if (m.parts.temp != null) {
@@ -102,6 +129,7 @@ function whyScore(p, m) {
     const note = above > 1 ? 'calor bem acima do esperado' : above > 0.1 ? 'um pouco acima do esperado' : above < -0.1 ? 'abaixo do esperado' : 'perto do esperado';
     temp = row('Temperatura', pts(m.parts.temp), `${signed(v.dT)} °C, ${note} (desconta +${fmt1(m.parts.baseline)} °C de aquecimento de fundo; a nota máxima vem com uns +${fmt1(m.parts.baseline + 2.1)} °C)`);
   } else if (v.dT == null) temp = row('Temperatura', '<b>não entra</b>', 'sem dado no período');
+  else if (m.eff.measured && !m.eff.tSens) temp = row('Temperatura', '<b>não entra</b>', `${signed(v.dT)} °C: nesta época a temperatura daqui não acompanha o El Niño de forma confiável`);
   else
     temp = row(
       'Temperatura',
@@ -110,7 +138,7 @@ function whyScore(p, m) {
     );
   const total = noScore(m) ? '—' : `${Math.max(0, m.influence)} de 100`;
   return `<div class="why"><div class="why-h">Por que essa nota?${m.parts.window ? ` <small>(índice de ${m.parts.window} dias)</small>` : ''} <span>${total}</span></div>${rain}${temp}
-    <div class="why-f">A soma é ajustada pela intensidade atual do El Niño e pela confiança do sinal no estado. Abaixo de 20 = sem sinal claro; 20 = sinais iniciais; 40 = moderada; 65 = forte.</div></div>`;
+    <div class="why-f">${m.eff.measured ? `Os pesos vêm de 45 anos de dados (1981–2025): nesta época (${SEAS_PT[SEAS_CODES.indexOf(m.eff.season)]}), a relação do El Niño com a chuva daqui é r = ${fmt2s(m.eff.rp)} e com a temperatura r = ${fmt2s(m.eff.rt)} (acima de 0,3 é significativa). ` : ''}A soma é ajustada pela intensidade atual do El Niño e pela confiança do sinal no estado. Abaixo de 20 = sem sinal claro; 20 = sinais iniciais; 40 = moderada; 65 = forte.</div></div>`;
 }
 
 function interpret(props, m, windowDays) {
@@ -118,7 +146,8 @@ function interpret(props, m, windowDays) {
   if (m.informative) {
     const dir = m.pct < -10 ? `${fmt1(Math.abs(m.pct))}% abaixo do normal` : m.pct > 10 ? `${fmt1(m.pct)}% acima do normal` : 'perto do normal';
     let fit = '';
-    if (props.pSign && Math.abs(m.pct) > 10) fit = Math.sign(m.pct) === props.pSign ? ' — <b>coerente com o El Niño</b>' : ' — <b>contrário ao padrão típico</b>';
+    const sign = m.eff?.pSign ?? props.pSign;
+    if (sign && Math.abs(m.pct) > 10) fit = Math.sign(m.pct) === sign ? ' — <b>coerente com o El Niño</b>' : ' — <b>contrário ao padrão típico</b>';
     parts.push(`Nos últimos ${windowDays} dias choveu <b>${Math.round(m.P)} mm</b>, ${dir} (normal: ${Math.round(m.PN)} mm)${fit}.`);
   } else {
     parts.push(`É época seca no estado (normal de apenas ${Math.round(m.PN)} mm em ${windowDays} dias), então a chuva quase não ajuda a medir o El Niño agora; vale mais olhar a temperatura.`);
@@ -162,6 +191,7 @@ export async function initBrazil(ctx) {
   const state = { metric: 'influence', window: 7, region: '', selected: null, metrics: {}, alertsOn: false };
   const SUMMARY_WINDOW = 30;
   const alerts = await loadAlerts();
+  SENS = await fetch('/ref/sensibilidade.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const alertsOf = (uf) => (alerts || []).filter((a) => a.ufs.includes(uf));
 
   const map = L.map('brMap', { zoomSnap: 0.25, minZoom: 3, maxZoom: 10, attributionControl: true, zoomControl: true, scrollWheelZoom: false });

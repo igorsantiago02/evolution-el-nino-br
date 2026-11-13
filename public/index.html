@@ -163,6 +163,35 @@
       </article>
     </section>
 
+    <!-- ============ O QUE ESPERAR ============ -->
+    <section id="previsao" class="block hidden">
+      <div class="block-head">
+        <div>
+          <h2>O que esperar nos próximos meses</h2>
+          <p class="sub">A previsão oficial da NOAA para o El Niño, trimestre a trimestre, e o que os grandes El Niños do passado fizeram depois deste mesmo ponto. Atualizada todo mês, junto com o boletim.</p>
+        </div>
+      </div>
+      <ul class="exp-summary" id="expSummary"></ul>
+      <div class="grid-2">
+        <article class="card">
+          <header><h3>Para onde o índice deve ir</h3><span class="src">NOAA CPC · índice relativo (RONI)</span></header>
+          <div class="chart" id="chExpFan"></div>
+          <p class="note">Linha amarela: previsão central. Faixas laranja: onde o índice deve ficar com 50% e 90% de chance. Linhas pontilhadas: o que os El Niños de 1982, 1997, 2015 e 2023 fizeram no mesmo ponto do calendário.</p>
+        </article>
+        <article class="card">
+          <header><h3>Chance de cada cenário</h3><span class="src">NOAA CPC</span></header>
+          <div class="chart" id="chExpProb"></div>
+          <p class="note">Fraco: +0,5 a +1,0 °C · moderado: +1,0 a +1,5 · forte: +1,5 a +2,0 · muito forte: +2,0 ou mais. Um El Niño mais forte não garante impactos maiores, mas os torna mais prováveis.</p>
+        </article>
+      </div>
+      <article class="card">
+        <header><h3>O que os outros El Niños fizeram depois deste ponto</h3><span class="src">Histórico observado · RONI</span></header>
+        <div class="table-wrap"><table class="table" id="expTable"></table></div>
+      </article>
+      <div id="expBrazil"></div>
+      <p class="note">Esta seção usa o índice relativo (RONI), que desconta o aquecimento geral dos oceanos tropicais e é o índice da previsão oficial; por isso os valores são um pouco menores que os do ONI mostrado no resto do site. O site não faz previsão própria: os números são do Climate Prediction Center da NOAA.</p>
+    </section>
+
     <!-- ============ BRASIL ============ -->
     <section id="brasil" class="block">
       <div class="block-head">
@@ -264,6 +293,7 @@
           <li><b>Estados:</b> de 3 a 8 pontos dentro de cada estado (malha IBGE). <b>Temperatura</b>: SAMeT do CPTEC/INPE, análise diária de 0,05° (~5 km) feita a partir das estações meteorológicas do Brasil, comparada à normal mensal 2000–2023 do próprio SAMeT (interpolada por dia). <b>Chuva</b>: NASA POWER (reanálise MERRA-2 com chuva corrigida por satélite), comparada à normal 1991–2020 do mesmo conjunto. Se o SAMeT estiver fora do ar, a temperatura também vem do NASA POWER.</li>
           <li><b>Índice de influência:</b> chuva → anomalia percentual multiplicada pelo sinal esperado do El Niño no estado (déficit no N/NE, excesso no Sul), saturando em ±60%; temperatura → anomalia em °C, descontado o aquecimento de fundo já esperado (+0,2 °C em relação à normal 2000–2023 do SAMeT; +0,4 °C quando a temperatura vem do NASA POWER, normal 1991–2020), saturando em +2,1 °C acima disso. As duas partes são ponderadas pela sensibilidade histórica do estado; onde o El Niño traz calor e seca (Norte, Nordeste e Centro-Oeste), o calor tem peso maior; no Sul, onde o El Niño traz chuva, dias mais frescos junto com chuva acima do normal não descontam pontos, porque o frio vem da própria chuva e das nuvens; estados cujo sinal é só na temperatura (ou que estão em estação seca) recebem um fator de confiança menor e ficam limitados a cerca de 60. O resultado é multiplicado pela intensidade atual (Niño 3.4 / 1,5 °C, limitado a 1). Em estação seca (normal &lt; 30 mm no período) a chuva é ignorada; se o estado é daqueles em que o El Niño age sobretudo na chuva (como o semiárido do Nordeste) e por isso fica sem sinal, ele aparece como <b>fora da época de influência</b>, e não como "sem sinal claro". "Padrão oposto" só aparece quando a chuva contraria o que o El Niño costuma causar.</li>
           <li><b>Satélite:</b> mosaicos da NASA GIBS: GOES-East ABI GeoColor e banda 13 (10 min), VIIRS NOAA-20 cor real (diário) e chuva IMERG (diário).</li>
+          <li><b>Sensibilidade de cada estado:</b> o peso da chuva e da temperatura no índice não é fixo. Para cada estado e cada trimestre do ano, medimos em 45 anos de dados (1981–2025, ONI da NOAA x chuva e temperatura do NASA POWER, com a tendência de aquecimento removida) o quanto o clima local acompanha o El Niño (correlação r). Só entra no índice o que tem relação estatisticamente significativa naquela época do ano (|r| ≥ 0,3); o peso cresce até r = 0,6. Assim, a chuva do semiárido só conta na quadra chuvosa, e a temperatura do Sul quase não conta. A tabela completa está em <a href="/ref/sensibilidade.json">sensibilidade.json</a>.</li>
           <li><b>Avisos do INMET:</b> avisos meteorológicos oficiais em vigor (de hoje e dos próximos dias), com a área e os municípios de cada um, como publicados em avisos.inmet.gov.br. Eles mostram o tempo de agora; nem todo aviso é causado pelo El Niño (baixa umidade no sertão em setembro–novembro, por exemplo, é da estação seca), mas o El Niño pode deixar esses episódios mais frequentes ou intensos.</li>
         </ul>
       </details>
@@ -286,5 +316,6 @@
   <script type="module" src="/js/presenca.js"></script>
   <script type="module" src="/js/menu.js"></script>
   <script type="module" src="/js/rivers.js"></script>
+  <script type="module" src="/js/outlook.js"></script>
 </body>
 </html>

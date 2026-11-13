@@ -44,6 +44,11 @@ async function jobCpc() {
   if (oni.status === 'fulfilled') await writeJSON('oni.json', oni.value);
   if (weekly.status === 'fulfilled') await writeJSON('weekly.json', weekly.value);
   if (enso.status === 'fulfilled' && enso.value.status) await writeJSON('enso-status.json', { ...enso.value, fetched: new Date().toISOString() });
+  // previsão oficial e índice relativo (seção "O que esperar"): falha aqui não derruba o resto da coleta
+  const [roni, outlook] = await Promise.allSettled([cpc.fetchRONI(), cpc.fetchOutlook()]);
+  if (roni.status === 'fulfilled') await writeJSON('roni.json', roni.value);
+  if (outlook.status === 'fulfilled') await writeJSON('enso-outlook.json', { ...outlook.value, issued: enso.value?.issued ?? null, fetched: new Date().toISOString() });
+  else log('cpc', `previsão ENSO: ${outlook.reason?.message}`);
   const failed = [oni, weekly, enso].filter((r) => r.status === 'rejected');
   if (failed.length === 3) throw failed[0].reason;
   const lastOni = oni.value?.at(-1);
@@ -52,6 +57,7 @@ async function jobCpc() {
     weekly: weekly.value?.at(-1)?.d ?? null,
     alerta: enso.value?.status ?? null,
     boletim: enso.value?.issued ?? null,
+    previsao: outlook.status === 'fulfilled' ? `${outlook.value.seasons[0].s} ${outlook.value.seasons[0].y} a ${outlook.value.seasons.at(-1).s} ${outlook.value.seasons.at(-1).y}` : null,
     falhas: failed.map((f) => String(f.reason?.message || f.reason)),
   };
 }

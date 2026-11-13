@@ -460,3 +460,13 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 26px; }
 .rio-vs.high { color: #4fb3bf; }
 .rio-vs2 { margin-top: 2px; font-size: 12.5px; color: var(--text-3); }
 .rio-chart { height: 170px; margin-top: 8px; }
+
+/* ---------- o que esperar ---------- */
+.exp-summary { list-style: none; margin: 0 0 16px; padding: 14px 18px; display: grid; gap: 8px; background: linear-gradient(120deg, rgba(255, 138, 31, 0.1), rgba(255, 210, 58, 0.03) 60%), var(--surface); border: 1px solid rgba(255, 170, 40, 0.35); border-radius: var(--radius); color: var(--text-2); font-size: 15px; }
+.exp-summary li::before { content: '→ '; color: var(--accent); font-weight: 800; }
+.exp-summary b { color: var(--text); }
+.exp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.exp-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+.exp-card h4 { margin: 0 0 6px; font-size: 15px; color: var(--accent-2); }
+.exp-card p { margin: 6px 0 0; font-size: 13.5px; color: var(--text-2); line-height: 1.45; }
+.exp-card b { color: var(--text); }
