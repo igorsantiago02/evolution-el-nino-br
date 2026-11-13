@@ -229,9 +229,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 26px; }
 .br-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 18px 20px; max-height: 620px; overflow-y: auto; }
 .br-panel h3 { font-size: 18px; }
 .ranking { list-style: none; padding: 0; margin: 14px 0 0; }
-.ranking li { display: grid; grid-template-columns: 34px 1fr 64px; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; cursor: pointer; }
+.ranking li { display: grid; grid-template-columns: 44px 1fr 64px; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; cursor: pointer; }
 .ranking li:hover { background: var(--surface-2); }
-.ranking .uf { font-weight: 800; font-size: 13px; text-align: center; }
+.ranking .uf { font-weight: 800; font-size: 13px; text-align: center; white-space: nowrap; }
 .ranking .nm { font-size: 13.5px; }
 .ranking .barbg { height: 6px; background: var(--bg-2); border-radius: 3px; margin-top: 4px; overflow: hidden; }
 .ranking .barbg i { display: block; height: 100%; border-radius: 3px; }

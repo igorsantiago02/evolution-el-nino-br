@@ -40,6 +40,15 @@ export const PROFILES = {
   SP: { pSign: 1, pSens: 0.35, tSens: 1, impact: 'Ondas de calor; sul do estado pode ter mais chuva na primavera.', season: 'Mais sensível de junho a novembro.' },
   PR: { pSign: 1, pSens: 0.9, tSens: 0.5, impact: 'Chuvas acima da média, cheias no Rio Iguaçu e excesso de umidade nas lavouras.', season: 'Mais sensível na primavera (outubro a dezembro) e no outono/inverno (maio a julho).' },
   SC: { pSign: 1, pSens: 1, tSens: 0.5, impact: 'Chuva acima da média, enchentes no Vale do Itajaí e deslizamentos.', season: 'Mais sensível na primavera (outubro a dezembro) e no outono/inverno (maio a julho).' },
+  // metades dos estados divididos (ver SPLITS)
+  'PA-N': { pSign: -1, pSens: 1, tSens: 0.9, impact: 'Déficit forte de chuva no norte e nordeste do Pará (Belém, Marajó, Baixo Amazonas), rios baixos e mais queimadas; é uma das áreas do país que mais respondem ao El Niño.', season: 'Mais sensível de novembro a maio.' },
+  'PA-S': { pSign: -1, pSens: 0.5, tSens: 0.8, impact: 'Chuva abaixo da média e calor no sul e sudeste do Pará, com sinal mais fraco que no norte do estado; mais focos de queimadas.', season: 'Mais sensível de outubro a janeiro.' },
+  'AM-N': { pSign: -1, pSens: 1, tSens: 0.9, impact: 'Seca na Amazônia central e norte (rio Negro, Manaus): rios em níveis muito baixos, isolamento de comunidades e calor extremo.', season: 'Mais sensível de outubro a março.' },
+  'AM-S': { pSign: -1, pSens: 0.5, tSens: 0.8, impact: 'Calor acima da média e chuva um pouco abaixo no sul do Amazonas (Juruá, Purus, Madeira); o sinal na chuva é mais fraco que no norte do estado.', season: 'Mais sensível de novembro a janeiro.' },
+  'MG-N': { pSign: -1, pSens: 0.5, tSens: 1, impact: 'Chuva abaixo da média e atraso da estação chuvosa no norte de Minas e no Jequitinhonha, com ondas de calor.', season: 'Mais sensível de setembro a dezembro.' },
+  'MG-S': { pSign: 0, pSens: 0.3, tSens: 1, impact: 'Ondas de calor mais frequentes; chuva sem sinal robusto no centro e no sul do estado.', season: 'Mais sensível de setembro a dezembro.' },
+  'MS-N': { pSign: 0, pSens: 0.3, tSens: 1, impact: 'Temperaturas acima da média e chuva irregular; sem sinal confiável na chuva.', season: 'Mais sensível de setembro a dezembro.' },
+  'MS-S': { pSign: 1, pSens: 0.4, tSens: 0.8, impact: 'Tendência de mais chuva na primavera no sul do estado, como no Paraná, e temperaturas acima da média.', season: 'Mais sensível de outubro a dezembro.' },
   RS: { pSign: 1, pSens: 1, tSens: 0.5, impact: 'Excesso de chuva, enchentes e cheias de rios (como em 2023 e 2024).', season: 'Mais sensível na primavera (outubro a dezembro) e no outono/inverno (maio a julho).' },
 };
 
@@ -90,6 +99,62 @@ export function geomBBox(geom) {
       w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y);
     }
   return [w, s, e, n];
+}
+
+// ---------- estados divididos em norte e sul ----------
+// Em estados grandes o El Niño age de forma diferente no norte e no sul (medido ponto a ponto em 1982–2025).
+// Cada metade vira uma área própria no mapa, com pontos, normais, sensibilidade e nota próprios.
+export const SPLIT_VERSION = 1;
+// Paralelo do corte. Entraram os estados em que as metades respondem de forma diferente (r parcial da chuva com o ONI):
+// PA (dez–fev: norte −0,79, sul −0,33), AM (norte −0,67, sul −0,30), MG (set–nov: norte −0,38, sul −0,19) e
+// MS (out–dez: sul +0,39, norte +0,19). A Bahia foi testada e ficou inteira: norte e sul respondem igual (−0,42 e −0,49).
+export const SPLITS = { PA: { lat: -5 }, AM: { lat: -5 }, MG: { lat: -18.5 }, MS: { lat: -21 } };
+
+/** Recorta um anel pelo paralelo `lat`, ficando com o lado norte (keepNorth) ou sul (Sutherland–Hodgman). */
+function clipRing(ring, lat, keepNorth) {
+  const inside = ([, y]) => (keepNorth ? y >= lat : y <= lat);
+  const cross = ([x1, y1], [x2, y2]) => [x1 + ((x2 - x1) * (lat - y1)) / (y2 - y1), lat];
+  const out = [];
+  for (let i = 0; i < ring.length - 1; i++) {
+    const a = ring[i];
+    const b = ring[i + 1];
+    if (inside(a)) {
+      out.push(a);
+      if (!inside(b)) out.push(cross(a, b));
+    } else if (inside(b)) out.push(cross(a, b));
+  }
+  if (out.length < 3) return null;
+  out.push(out[0]);
+  return out;
+}
+const ringArea = (r) => Math.abs(r.reduce((s, [x, y], i) => (i ? s + (r[i - 1][0] * y - x * r[i - 1][1]) : 0), 0)) / 2;
+
+function clipGeometry(geom, lat, keepNorth) {
+  const polys = [];
+  for (const poly of polygons(geom)) {
+    const outer = clipRing(poly[0], lat, keepNorth);
+    if (!outer || ringArea(outer) < 1e-4) continue;
+    polys.push([outer, ...poly.slice(1).map((h) => clipRing(h, lat, keepNorth)).filter((h) => h && ringArea(h) > 1e-6)]);
+  }
+  return { type: 'MultiPolygon', coordinates: polys };
+}
+
+/** Troca cada estado de SPLITS por duas áreas (UF-N e UF-S). `state` guarda a sigla do estado inteiro. */
+export function splitStates(geo, splits = SPLITS) {
+  geo.features = geo.features.flatMap((f) => {
+    const cut = splits[f.properties.uf];
+    if (!cut) return [f];
+    return [
+      ['N', 'norte', true],
+      ['S', 'sul', false],
+    ].map(([tag, word, north]) => {
+      const uf = `${f.properties.uf}-${tag}`;
+      const { points, label, ...base } = f.properties;
+      return { type: 'Feature', geometry: clipGeometry(f.geometry, cut.lat, north), properties: { ...base, uf, state: f.properties.uf, name: `${f.properties.name} (${word})`, half: word, ...PROFILES[uf] } };
+    });
+  });
+  geo.splitVersion = SPLIT_VERSION;
+  return geo;
 }
 
 /** Ponto interno representativo: centro da maior "linha" horizontal dentro do polígono. */

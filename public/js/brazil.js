@@ -218,7 +218,7 @@ function whyScore(p, m) {
   } else if (!m.eff.pSign)
     rain = row('Chuva', '<b>não entra</b>', m.eff.measured && m.eff.best && Math.abs(m.eff.best.r) >= 0.45 ? `nesta época o El Niño não tem efeito confiável na chuva daqui; o efeito é mais forte em ${SEAS_PT[SEAS_CODES.indexOf(m.eff.best.season)]}` : 'aqui o El Niño não tem um efeito confiável na chuva');
   else rain = row('Chuva', '<b>não entra</b>', `época seca (normal de só ${Math.round(v.PN)} mm no período): não dá para medir`);
-  if (m.atl && !m.parts.window) {
+  if (m.atl && !m.parts.window && m.parts.rain != null) {
     const side = Math.abs(m.atl.pct) < 3 ? 'praticamente neutro agora' : `explica cerca de ${signed(m.atl.pct, 0)}% da chuva; essa parte foi descontada`;
     rain += row('Atlântico', `<b>${signed(m.atl.pct, 0)}%</b>`, `gradiente norte − sul de ${fmt2s(m.atl.grad)} °C: ${side} (nesta época o Atlântico também pesa na chuva daqui, r = ${fmt2s(m.atl.r)})`);
   }
@@ -292,7 +292,8 @@ export async function initBrazil(ctx) {
   const alerts = await loadAlerts();
   SENS = await fetch('/ref/sensibilidade.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   ATL = await fetch('/api/atlantic', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const alertsOf = (uf) => (alerts || []).filter((a) => a.ufs.includes(uf));
+  // nas áreas de estado dividido (ex.: PA-N), os avisos são os do estado inteiro
+  const alertsOf = (uf) => (alerts || []).filter((a) => a.ufs.includes(uf.split('-')[0]));
 
   const map = L.map('brMap', { zoomSnap: 0.25, minZoom: 3, maxZoom: 10, attributionControl: true, zoomControl: true, scrollWheelZoom: false });
   touchFriendlyMap(map);
@@ -388,7 +389,7 @@ export async function initBrazil(ctx) {
     const list = alertsOf(uf);
     const items = list
       .map((a) => `<div class="alert-item" style="--c:${alertColor(a)}">
-        <b>${a.tipo}</b> · ${a.severidade}<br>${alertPeriod(a)} · ${a.municipios[uf]} município${a.municipios[uf] > 1 ? 's' : ''} do estado
+        <b>${a.tipo}</b> · ${a.severidade}<br>${alertPeriod(a)} · ${a.municipios[uf.split('-')[0]]} município${a.municipios[uf.split('-')[0]] > 1 ? 's' : ''} do estado
         ${a.riscos.length || a.instrucoes.length ? `<details><summary>Riscos e cuidados</summary>${[...a.riscos, ...a.instrucoes].map((t) => `<p>${t}</p>`).join('')}</details>` : ''}
       </div>`)
       .join('');

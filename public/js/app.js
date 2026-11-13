@@ -187,9 +187,11 @@ function renderHero({ oni, weekly, daily, enso, currentY0, events }) {
 function onBrazilMetrics(metrics) {
   const list = Object.entries(metrics).filter(([, m]) => m);
   const strong = list.filter(([, m]) => m.cat.key === 'strong' || m.cat.key === 'moderate');
+  // estados divididos em norte e sul (PA-N, PA-S…) contam uma vez só no total de 27
+  const states = new Set(strong.map(([uf]) => uf.split('-')[0]));
   const el = $('#kpiStates');
   if (!el) return;
-  el.innerHTML = `${strong.length}<small> de 27</small>`;
+  el.innerHTML = `${states.size}<small> de 27</small>`;
   $('#kpiStatesHint').textContent = strong.length ? `30 dias · forte/moderada: ${strong.sort((a, b) => b[1].influence - a[1].influence).slice(0, 6).map(([uf]) => uf).join(', ')}${strong.length > 6 ? '…' : ''}` : 'nenhum com sinal forte nos últimos 30 dias';
 }
 

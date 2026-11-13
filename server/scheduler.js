@@ -155,21 +155,30 @@ async function jobSst(report) {
 
 // ---------- Brasil (IBGE + NASA POWER) ----------
 async function jobBrazil(report) {
+  // A malha que acompanha o projeto (server/seed) já traz os estados grandes divididos em norte e sul e os pontos de
+  // medição de cada área. Os pontos vêm sempre dela, porque as normais guardadas (SAMeT, MERGE) são por ponto.
+  const seedGeo = JSON.parse(await readFile(path.join(SEED_DIR, 'br-states.json'), 'utf8'));
   let geo = await readJSON('br-states.json');
+  let geoChanged = false;
+  if (geo && geo.splitVersion !== br.SPLIT_VERSION) geo = null; // malha guardada de antes da divisão dos estados
   if (!geo || Date.now() - Date.parse(geo.fetched || 0) > 30 * 24 * HOUR) {
     try {
-      geo = await br.fetchStatesGeo();
-      for (const f of geo.features) {
-        f.properties.points = br.samplePoints(f.geometry);
-        f.properties.label = br.labelPoint(f.geometry).map((v) => +v.toFixed(3));
+      const fresh = br.splitStates(await br.fetchStatesGeo());
+      const seedProps = Object.fromEntries(seedGeo.features.map((f) => [f.properties.uf, f.properties]));
+      for (const f of fresh.features) {
+        const sp = seedProps[f.properties.uf];
+        if (!sp) throw new Error(`área ${f.properties.uf} fora da malha do projeto`);
+        f.properties.points = sp.points;
+        f.properties.label = sp.label;
       }
-      geo.fetched = new Date().toISOString();
+      fresh.fetched = new Date().toISOString();
+      geo = fresh;
     } catch (err) {
       // a API do IBGE recusa conexões de alguns servidores fora do Brasil: usa a malha que acompanha o projeto
       log('brazil', `IBGE indisponível (${err.message}); usando server/seed/br-states.json`);
-      geo = geo ?? JSON.parse(await readFile(path.join(SEED_DIR, 'br-states.json'), 'utf8'));
+      geo = geo ?? seedGeo;
     }
-    await writeJSON('br-states.json', geo);
+    geoChanged = true;
   }
 
   // perfis (o que o El Niño costuma causar em cada estado) vêm sempre do código, não da malha guardada em disco:
@@ -182,7 +191,7 @@ async function jobBrazil(report) {
       profilesChanged = true;
     }
   }
-  if (profilesChanged) await writeJSON('br-states.json', geo);
+  if (profilesChanged) geoChanged = true;
 
   const points = geo.features.flatMap((f) => f.properties.points.map((p) => ({ uf: f.properties.uf, lon: p[0], lat: p[1], key: `${p[1]},${p[0]}` })));
   const clim = await readJSON('power-clim.json', {});
@@ -281,6 +290,9 @@ async function jobBrazil(report) {
   for (const s of Object.values(states)) for (const k of ['p', 't', 'pn', 'tn']) s[k] = s[k].slice(0, last + 1);
   const days = dates.slice(0, last + 1);
 
+  // a malha só é gravada junto com os dados: se ela mudasse antes (ex.: estado dividido), o site ficaria
+  // alguns minutos com áreas novas no mapa e sem dados para elas
+  if (geoChanged) await writeJSON('br-states.json', geo);
   await writeJSON('br-climate.json', { updated: new Date().toISOString(), tempSource, rainSource, spi, dates: days, states });
   return {
     ultimoDia: dates[last],

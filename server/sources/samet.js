@@ -86,7 +86,11 @@ async function readDay(date, points) {
  * Só baixa os dias que faltam: na primeira vez são ~125 arquivos de ~2 MB; depois, 1 por dia.
  */
 export async function updateDaily(points, dates, report) {
-  const cache = await readJSON('samet-points.json', {});
+  // se o conjunto de pontos mudou (ex.: estado dividido em norte e sul), o que está guardado não serve mais
+  const signature = `${points.length}:${points.map((p) => p.key).sort().join('|').length}:${points.map((p) => p.key).sort().join('|').split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)}`;
+  const pmeta = await readJSON('samet-pontos.json', {});
+  const cache = pmeta.signature === signature ? await readJSON('samet-points.json', {}) : {};
+  if (pmeta.signature !== signature) await writeJSON('samet-pontos.json', { signature });
   const wanted = new Set(dates);
   for (const d of Object.keys(cache)) if (!wanted.has(d)) delete cache[d];
   const missing = dates.filter((d) => !cache[d]);
