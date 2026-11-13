@@ -104,18 +104,45 @@ export function spiOf(climate, uf, ratio, days, mid, PN) {
 }
 
 const R_MIN = 0.3; // |r| a partir do qual a relação é estatisticamente significativa (n = 44, p < 0,05)
+// A relação da chuva com o El Niño é medida em duas fontes independentes: NASA POWER (1982–2025) e MERGE/CPTEC
+// (1998–2025). A chuva só entra na nota quando as duas concordam: POWER significativo (|r| ≥ 0,3) e MERGE no mesmo
+// sentido com pelo menos |r| = 0,2. O r usado é a média das duas. Onde discordam, a chuva fica fora (não conta a favor
+// nem contra). Sem o valor do MERGE no arquivo, vale só o POWER.
+const R_AGREE = 0.2;
+function rainR(rp, rm) {
+  if (rm == null) return Math.abs(rp) >= R_MIN ? rp : 0;
+  return Math.abs(rp) >= R_MIN && Math.sign(rm) === Math.sign(rp) && Math.abs(rm) >= R_AGREE ? (rp + rm) / 2 : 0;
+}
+/** Valores do trimestre interpolados pela data: o trimestre de cada mês vale no dia 15 e muda aos poucos até o vizinho. */
+function seasonAt(est, date) {
+  const d = new Date(`${date}T00:00:00Z`);
+  const m = d.getUTCMonth();
+  const day = d.getUTCDate();
+  const dim = new Date(Date.UTC(d.getUTCFullYear(), m + 1, 0)).getUTCDate();
+  const other = day >= 15 ? (m + 1) % 12 : (m + 11) % 12;
+  const frac = Math.abs(day - 15) / dim;
+  const a = est[SEAS_CODES[m]];
+  const b = est[SEAS_CODES[other]];
+  return a.map((v, i) => (v == null || b[i] == null ? v : v * (1 - frac) + b[i] * frac));
+}
 function effective(props, climate, from, to) {
   const est = SENS?.estados?.[props.uf];
   if (!est) return { pSign: props.pSign, pSens: props.pSens, tSens: props.tSens, measured: false };
   const mid = climate.dates[Math.round((from + to) / 2)];
-  const season = SEAS_CODES[Number(mid.slice(5, 7)) - 1];
-  const [rp, rt, , rg = 0, bg = 0] = est[season];
-  const pSign = Math.abs(rp) >= R_MIN ? Math.sign(rp) : 0;
+  const season = SEAS_CODES[Number(mid.slice(5, 7)) - 1]; // trimestre do mês central (para os textos)
+  // média dos valores diários interpolados ao longo da janela: em 60 ou 90 dias a janela atravessa vários trimestres
+  const days = [];
+  for (let i = from; i <= to; i += Math.max(1, Math.round((to - from) / 30))) days.push(seasonAt(est, climate.dates[i]));
+  const avg = days[0].map((v, k) => (v == null ? null : days.reduce((acc, d) => acc + d[k], 0) / days.length));
+  const [rpPower, rt, , rg = 0, bg = 0, rm = null] = avg;
+  const rp = rainR(rpPower, rm);
+  const pSign = Math.sign(rp);
   // peso: 0 abaixo de r = 0,2 (sem relação), 1 a partir de r = 0,6 (relação forte)
   const weight = (r) => clamp((r - 0.2) / 0.4, 0, 1);
   // trimestre do ano em que a chuva do estado mais responde ao El Niño (só onde chove pelo menos 90 mm no trimestre)
-  const best = SEAS_CODES.map((c) => ({ season: c, r: est[c][0], clim: est[c][2] })).filter((x) => x.clim >= 90).sort((a, b) => Math.abs(b.r) - Math.abs(a.r))[0] ?? null;
-  return { pSign, pSens: pSign ? weight(Math.abs(rp)) : 0, tSens: weight(rt), rp, rt, rg, bg, season, best, measured: true };
+  // (força medida no POWER, de 45 anos, mas só nos trimestres em que o MERGE confirma)
+  const best = SEAS_CODES.map((c) => ({ season: c, r: rainR(est[c][0], est[c][5]) ? est[c][0] : 0, clim: est[c][2] })).filter((x) => x.clim >= 90).sort((a, b) => Math.abs(b.r) - Math.abs(a.r))[0] ?? null;
+  return { pSign, pSens: pSign ? weight(Math.abs(rp)) : 0, tSens: weight(rt), rp, rpPower, rm, rt, rg, bg, season, best, measured: true };
 }
 
 const PRECIP_BINS = [
@@ -180,8 +207,8 @@ export function computeMetrics(climate, props, windowDays, enso) {
   const confidence = 0.4 + 0.6 * Math.min(1, (wP + wT) / 1.5);
   const ensoFactor = clamp(enso / 1.5, 0, 1);
   const influence = Math.round(100 * combined * ensoFactor * confidence);
-  // "padrão oposto" exige a chuva contrariando o El Niño; só um pouco de frio não basta
-  let cat = combined < -0.15 && ensoFactor > 0 && pScore != null && pScore < 0 ? OPPOSITE : CATS.find((c) => influence >= c.min);
+  // "padrão oposto" exige a chuva contrariando o El Niño de forma clara (SPI de pelo menos ~0,5 no sentido contrário); só frio não basta
+  let cat = combined < -0.15 && ensoFactor > 0 && pScore != null && pScore <= -0.3 ? OPPOSITE : CATS.find((c) => influence >= c.min);
   // sem sinal porque é época seca num estado em que o El Niño age sobretudo na chuva (ex.: Ceará fora da quadra chuvosa)
   // (ou, com a sensibilidade medida: a chuva do estado responde forte ao El Niño em outro trimestre, não neste)
   const offseason = e.measured ? (!informative || e.pSens < 0.25) && e.best && Math.abs(e.best.r) >= 0.45 && e.best.season !== e.season : !informative && props.pSign !== 0 && props.pSens >= 0.5;
@@ -237,7 +264,7 @@ function whyScore(p, m) {
     );
   const total = noScore(m) ? '—' : `${Math.max(0, m.influence)} de 100`;
   return `<div class="why"><div class="why-h">Por que essa nota?${m.parts.window ? ` <small>(índice de ${m.parts.window} dias)</small>` : ''} <span>${total}</span></div>${rain}${temp}
-    <div class="why-f">${m.eff.measured ? `Os pesos vêm de 45 anos de dados (1981–2025): nesta época (${SEAS_PT[SEAS_CODES.indexOf(m.eff.season)]}), a relação do El Niño com a chuva daqui é r = ${fmt2s(m.eff.rp)} e com a temperatura r = ${fmt2s(m.eff.rt)} (acima de 0,3 é significativa; a temperatura responde ao El Niño de 3 meses antes). ` : ''}${v.spi == null ? '' : 'A chuva é medida pelo SPI (quão rara ela é para o estado nesta época, pelo histórico do MERGE/CPTEC); a nota máxima vem com SPI de 1,5. '}A soma é ajustada pela intensidade atual do El Niño e pela confiança do sinal no estado. Abaixo de 20 = sem sinal claro; 20 = sinais iniciais; 40 = moderada; 65 = forte.</div></div>`;
+    <div class="why-f">${m.eff.measured ? `Os pesos vêm de 45 anos de dados (1981–2025): nesta época (${SEAS_PT[SEAS_CODES.indexOf(m.eff.season)]}), a relação do El Niño com a chuva daqui é r = ${m.eff.rm == null ? fmt2s(m.eff.rpPower ?? m.eff.rp) : `${fmt2s(m.eff.rpPower)} no NASA POWER e ${fmt2s(m.eff.rm)} no MERGE${m.eff.rp ? '' : Math.abs(m.eff.rpPower) < 0.3 ? ' (relação fraca nas duas: a chuva fica fora)' : ' (o MERGE não confirma: a chuva fica fora)'}`} e com a temperatura r = ${fmt2s(m.eff.rt)} (acima de 0,3 é significativa; a temperatura responde ao El Niño de 3 meses antes). ` : ''}${v.spi == null ? '' : 'A chuva é medida pelo SPI (quão rara ela é para o estado nesta época, pelo histórico do MERGE/CPTEC); a nota máxima vem com SPI de 1,5. '}A soma é ajustada pela intensidade atual do El Niño e pela confiança do sinal no estado. Abaixo de 20 = sem sinal claro; 20 = sinais iniciais; 40 = moderada; 65 = forte.</div></div>`;
 }
 
 function interpret(props, m, windowDays) {
