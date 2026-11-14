@@ -9,7 +9,7 @@ const SST = 'noaacrwsstDaily';
 const ANOM_VAR = 'sea_surface_temperature_anomaly';
 
 /** Mapa do Atlântico tropical e da costa (anomalia de um dia), a cada 0,30°. */
-export const MAP = { n: 22, s: -36, w: -60, e: 0, stride: 6 };
+export const MAP = { n: 22, s: -42, w: -62, e: 0, stride: 6 };
 
 /**
  * Trechos do litoral: média das células de mar a até ~1° (~100 km) da costa dentro de cada caixa (grade de 0,5°).

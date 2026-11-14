@@ -5,6 +5,7 @@
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DATA_DIR, ROOT, log, readJSON, writeJSON } from '../util.js';
+import { areaMeans, areasSignature, masksFor } from './grid.js';
 
 const BASE = 'https://ftp.cptec.inpe.br/modelos/tempo/SAMeT/DAILY/TMED';
 const UA = { 'User-Agent': 'EvolutionElNinoBR/1.0 (monitoramento ENSO)' };
@@ -20,10 +21,9 @@ async function lib() {
   return h5;
 }
 
-/** Normais mensais nos pontos, com as chaves no mesmo formato do resto do servidor ("lat,lon"). */
+/** Normais mensais de cada área (média de todas as células dentro do estado), por sigla. */
 export async function climatology() {
-  const seed = JSON.parse(await readFile(path.join(ROOT, 'server', 'seed', 'samet-clim.json'), 'utf8'));
-  return Object.fromEntries(Object.entries(seed.points).map(([k, v]) => [k.split(',').map(Number).join(','), v]));
+  return JSON.parse(await readFile(path.join(ROOT, 'server', 'seed', 'samet-clim.json'), 'utf8')).areas;
 }
 
 async function download(date) {
@@ -43,8 +43,8 @@ async function download(date) {
   return null;
 }
 
-/** Lê um dia do SAMeT e devolve { "lat,lon": °C } para cada ponto (célula mais próxima com dado). */
-async function readDay(date, points) {
+/** Lê um dia do SAMeT e devolve { sigla: °C } com a média de todas as células de cada área. */
+async function readDay(date, features) {
   const buf = await download(date);
   if (!buf) return null;
   const tmp = path.join(DATA_DIR, `samet-${date}.nc`);
@@ -54,27 +54,9 @@ async function readDay(date, points) {
   try {
     const lat = f.get('lat').value;
     const lon = f.get('lon').value;
-    const grid = f.get('tmed').value; // [1][lat][lon] achatado
-    const nx = lon.length;
-    const dlat = lat[1] - lat[0];
-    const dlon = lon[1] - lon[0];
-    const out = {};
-    for (const { key, lat: la, lon: lo } of points) {
-      const i0 = Math.round((la - lat[0]) / dlat);
-      const j0 = Math.round((lo - lon[0]) / dlon);
-      // ponto no litoral pode cair em célula sem dado: procura até 3 células ao redor
-      search: for (let r = 0; r <= 3; r++)
-        for (let i = i0 - r; i <= i0 + r; i++)
-          for (let j = j0 - r; j <= j0 + r; j++) {
-            if (i < 0 || j < 0 || i >= lat.length || j >= nx) continue;
-            const v = grid[i * nx + j];
-            if (v > NODATA && Number.isFinite(v)) {
-              out[key] = Math.round(v * 100) / 100;
-              break search;
-            }
-          }
-    }
-    return out;
+    const values = f.get('tmed').value; // [1][lat][lon] achatado
+    const grid = { lat0: lat[0], dlat: lat[1] - lat[0], ny: lat.length, lon0: lon[0], dlon: lon[1] - lon[0], nx: lon.length };
+    return areaMeans(values, masksFor(features, grid), (v) => v > NODATA && Number.isFinite(v));
   } finally {
     f.close();
     await unlink(tmp).catch(() => {});
@@ -82,22 +64,22 @@ async function readDay(date, points) {
 }
 
 /**
- * Mantém data/samet-points.json com os valores diários de cada ponto entre start e end (AAAA-MM-DD).
+ * Mantém data/samet-areas.json com a temperatura diária de cada área nas datas pedidas (AAAA-MM-DD).
  * Só baixa os dias que faltam: na primeira vez são ~125 arquivos de ~2 MB; depois, 1 por dia.
  */
-export async function updateDaily(points, dates, report) {
-  // se o conjunto de pontos mudou (ex.: estado dividido em norte e sul), o que está guardado não serve mais
-  const signature = `${points.length}:${points.map((p) => p.key).sort().join('|').length}:${points.map((p) => p.key).sort().join('|').split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)}`;
-  const pmeta = await readJSON('samet-pontos.json', {});
-  const cache = pmeta.signature === signature ? await readJSON('samet-points.json', {}) : {};
-  if (pmeta.signature !== signature) await writeJSON('samet-pontos.json', { signature });
+export async function updateDaily(features, dates, report) {
+  // se as áreas mudaram (ex.: estado dividido em norte e sul), o que está guardado não serve mais
+  const signature = areasSignature(features);
+  const ameta = await readJSON('samet-areas-meta.json', {});
+  const cache = ameta.signature === signature ? await readJSON('samet-areas.json', {}) : {};
+  if (ameta.signature !== signature) await writeJSON('samet-areas-meta.json', { signature });
   const wanted = new Set(dates);
   for (const d of Object.keys(cache)) if (!wanted.has(d)) delete cache[d];
   const missing = dates.filter((d) => !cache[d]);
   let done = 0;
   for (const date of missing) {
     try {
-      const values = await readDay(date, points);
+      const values = await readDay(date, features);
       if (values) cache[date] = values;
     } catch (err) {
       log('samet', err.message);
@@ -105,9 +87,9 @@ export async function updateDaily(points, dates, report) {
     done++;
     if (done % 10 === 0) {
       report?.({ etapa: 'temperatura SAMeT', baixados: done, faltando: missing.length - done });
-      await writeJSON('samet-points.json', cache);
+      await writeJSON('samet-areas.json', cache);
     }
   }
-  await writeJSON('samet-points.json', cache);
+  await writeJSON('samet-areas.json', cache);
   return cache;
 }

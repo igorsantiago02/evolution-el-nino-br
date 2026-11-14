@@ -6,6 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ROOT, isoDate, log, readJSON, writeJSON } from '../util.js';
+import { areaMeans, areasSignature, masksFor } from './grid.js';
 
 const BASE = 'https://ftp.cptec.inpe.br/modelos/tempo/MERGE/GPM/DAILY';
 const UA = { 'User-Agent': 'EvolutionElNinoBR/1.0 (monitoramento ENSO)' };
@@ -201,34 +202,29 @@ async function download(date) {
   return null;
 }
 
-/** Lê um dia e devolve { "lat,lon": mm } para cada ponto. */
-export async function readDay(date, points) {
+/** Lê um dia e devolve { sigla: mm } com a média de todas as células de 0,1° de cada área. */
+export async function readDay(date, features) {
   const buf = await download(date);
   if (!buf) return null;
   const g = decodeGrib2(buf);
-  const out = {};
-  for (const { key, lat, lon } of points) {
-    const v = boxMean(g, lat, lon);
-    if (v != null) out[key] = Math.round(v * 100) / 100;
-  }
-  return out;
+  return areaMeans(g.values, masksFor(features, { lat0: g.lat0, dlat: g.dlat, ny: g.ny, lon0: g.lon0, dlon: g.dlon, nx: g.nx }), (v) => Number.isFinite(v) && v > -1 && v < 2000, (v) => Math.max(0, v));
 }
 
-/** Normais mensais (mm/dia) por ponto e parâmetros do SPI por estado, gerados do histórico do MERGE. */
+/** Normais mensais (mm/dia) e parâmetros do SPI de cada área, gerados do histórico do MERGE (média de toda a área). */
 export async function seed() {
   return JSON.parse(await readFile(path.join(ROOT, 'server', 'seed', 'merge-clim.json'), 'utf8'));
 }
 
 /**
- * Mantém data/merge-points.json com a chuva diária de cada ponto nas datas pedidas.
+ * Mantém data/merge-areas.json com a chuva diária de cada área nas datas pedidas.
  * Só baixa os dias que faltam: na primeira vez são ~125 arquivos de ~0,4 MB; depois, 1 por dia.
  */
-export async function updateDaily(points, dates, report) {
-  // se o conjunto de pontos mudou (ex.: estado dividido em norte e sul), o que está guardado não serve mais
-  const signature = `${points.length}:${points.map((p) => p.key).sort().join('|').length}:${points.map((p) => p.key).sort().join('|').split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)}`;
-  const pmeta = await readJSON('merge-pontos.json', {});
-  const cache = pmeta.signature === signature ? await readJSON('merge-points.json', {}) : {};
-  if (pmeta.signature !== signature) await writeJSON('merge-pontos.json', { signature });
+export async function updateDaily(features, dates, report) {
+  // se as áreas mudaram (ex.: estado dividido em norte e sul), o que está guardado não serve mais
+  const signature = areasSignature(features);
+  const ameta = await readJSON('merge-areas-meta.json', {});
+  const cache = ameta.signature === signature ? await readJSON('merge-areas.json', {}) : {};
+  if (ameta.signature !== signature) await writeJSON('merge-areas-meta.json', { signature });
   const wanted = new Set(dates);
   for (const d of Object.keys(cache)) if (!wanted.has(d)) delete cache[d];
   // O CPTEC refaz os arquivos quando chegam mais pluviômetros: os últimos dias mudam, e por volta do dia 4
@@ -245,7 +241,7 @@ export async function updateDaily(points, dates, report) {
   let failed = 0;
   for (const date of missing) {
     try {
-      const values = await readDay(date, points);
+      const values = await readDay(date, features);
       if (values) cache[date] = values;
     } catch (err) {
       log('merge', err.message);
@@ -254,10 +250,10 @@ export async function updateDaily(points, dates, report) {
     done++;
     if (done % 10 === 0) {
       report?.({ etapa: 'chuva MERGE', baixados: done, faltando: missing.length - done });
-      await writeJSON('merge-points.json', cache);
+      await writeJSON('merge-areas.json', cache);
     }
   }
-  await writeJSON('merge-points.json', cache);
+  await writeJSON('merge-areas.json', cache);
   if (redoMonth && !failed) await writeJSON('merge-meta.json', { reprocessed: thisMonth });
   return cache;
 }

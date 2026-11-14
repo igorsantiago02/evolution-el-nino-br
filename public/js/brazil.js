@@ -104,14 +104,21 @@ export function spiOf(climate, uf, ratio, days, mid, PN) {
 }
 
 const R_MIN = 0.3; // |r| a partir do qual a relação é estatisticamente significativa (n = 44, p < 0,05)
-// A relação da chuva com o El Niño é medida em duas fontes independentes: NASA POWER (1982–2025) e MERGE/CPTEC
-// (1998–2025). A chuva só entra na nota quando as duas concordam: POWER significativo (|r| ≥ 0,3) e MERGE no mesmo
-// sentido com pelo menos |r| = 0,2. O r usado é a média das duas. Onde discordam, a chuva fica fora (não conta a favor
-// nem contra). Sem o valor do MERGE no arquivo, vale só o POWER.
+// A relação da chuva com o El Niño vem de três fontes. A principal é o BR-DWGD (Xavier et al., UFES: estações do
+// Brasil interpoladas a 0,1°, 1961–2024, média de toda a área): 63 anos, ~15 El Niños. Ela precisa ser significativa
+// (|r| ≥ 0,25, n ≈ 63, p < 0,05) e confirmada por pelo menos uma das outras duas — NASA POWER (1982–2025) ou MERGE/CPTEC
+// (1998–2025) — no mesmo sentido, com |r| ≥ 0,2. O peso usa o r do BR-DWGD. Sem confirmação, a chuva fica fora
+// (não conta a favor nem contra). Sem o BR-DWGD no arquivo, vale a regra antiga (POWER confirmado pelo MERGE).
 const R_AGREE = 0.2;
-function rainR(rp, rm) {
-  if (rm == null) return Math.abs(rp) >= R_MIN ? rp : 0;
-  return Math.abs(rp) >= R_MIN && Math.sign(rm) === Math.sign(rp) && Math.abs(rm) >= R_AGREE ? (rp + rm) / 2 : 0;
+const R_MAIN = 0.25;
+function rainR(v) {
+  const [rp, , , , , rm = null, rx = null] = v;
+  if (rx == null) {
+    if (rm == null) return Math.abs(rp) >= R_MIN ? rp : 0;
+    return Math.abs(rp) >= R_MIN && Math.sign(rm) === Math.sign(rp) && Math.abs(rm) >= R_AGREE ? (rp + rm) / 2 : 0;
+  }
+  const confirmed = [rp, rm].some((x) => x != null && Math.sign(x) === Math.sign(rx) && Math.abs(x) >= R_AGREE);
+  return Math.abs(rx) >= R_MAIN && confirmed ? rx : 0;
 }
 /** Valores do trimestre interpolados pela data: o trimestre de cada mês vale no dia 15 e muda aos poucos até o vizinho. */
 function seasonAt(est, date) {
@@ -134,15 +141,17 @@ function effective(props, climate, from, to) {
   const days = [];
   for (let i = from; i <= to; i += Math.max(1, Math.round((to - from) / 30))) days.push(seasonAt(est, climate.dates[i]));
   const avg = days[0].map((v, k) => (v == null ? null : days.reduce((acc, d) => acc + d[k], 0) / days.length));
-  const [rpPower, rt, , rg = 0, bg = 0, rm = null] = avg;
-  const rp = rainR(rpPower, rm);
+  const [rpPower, rtPower, , rg = 0, bg = 0, rm = null, rx = null, rtx = null] = avg;
+  const rp = rainR(avg);
+  // temperatura: BR-DWGD (estações, 1961–2024) quando disponível; senão NASA POWER
+  const rt = rtx ?? rtPower;
   const pSign = Math.sign(rp);
   // peso: 0 abaixo de r = 0,2 (sem relação), 1 a partir de r = 0,6 (relação forte)
   const weight = (r) => clamp((r - 0.2) / 0.4, 0, 1);
   // trimestre do ano em que a chuva do estado mais responde ao El Niño (só onde chove pelo menos 90 mm no trimestre)
-  // (força medida no POWER, de 45 anos, mas só nos trimestres em que o MERGE confirma)
-  const best = SEAS_CODES.map((c) => ({ season: c, r: rainR(est[c][0], est[c][5]) ? est[c][0] : 0, clim: est[c][2] })).filter((x) => x.clim >= 90).sort((a, b) => Math.abs(b.r) - Math.abs(a.r))[0] ?? null;
-  return { pSign, pSens: pSign ? weight(Math.abs(rp)) : 0, tSens: weight(rt), rp, rpPower, rm, rt, rg, bg, season, best, measured: true };
+  // (força medida na fonte principal, só nos trimestres em que outra fonte confirma)
+  const best = SEAS_CODES.map((c) => ({ season: c, r: rainR(est[c]) ? (est[c][6] ?? est[c][0]) : 0, clim: est[c][8] ?? est[c][2] })).filter((x) => x.clim >= 90).sort((a, b) => Math.abs(b.r) - Math.abs(a.r))[0] ?? null;
+  return { pSign, pSens: pSign ? weight(Math.abs(rp)) : 0, tSens: weight(rt), rp, rpPower, rm, rx, rt, rg, bg, season, best, measured: true };
 }
 
 const PRECIP_BINS = [
@@ -264,7 +273,7 @@ function whyScore(p, m) {
     );
   const total = noScore(m) ? '—' : `${Math.max(0, m.influence)} de 100`;
   return `<div class="why"><div class="why-h">Por que essa nota?${m.parts.window ? ` <small>(índice de ${m.parts.window} dias)</small>` : ''} <span>${total}</span></div>${rain}${temp}
-    <div class="why-f">${m.eff.measured ? `Os pesos vêm de 45 anos de dados (1981–2025): nesta época (${SEAS_PT[SEAS_CODES.indexOf(m.eff.season)]}), a relação do El Niño com a chuva daqui é r = ${m.eff.rm == null ? fmt2s(m.eff.rpPower ?? m.eff.rp) : `${fmt2s(m.eff.rpPower)} no NASA POWER e ${fmt2s(m.eff.rm)} no MERGE${m.eff.rp ? '' : Math.abs(m.eff.rpPower) < 0.3 ? ' (relação fraca nas duas: a chuva fica fora)' : ' (o MERGE não confirma: a chuva fica fora)'}`} e com a temperatura r = ${fmt2s(m.eff.rt)} (acima de 0,3 é significativa; a temperatura responde ao El Niño de 3 meses antes). ` : ''}${v.spi == null ? '' : 'A chuva é medida pelo SPI (quão rara ela é para o estado nesta época, pelo histórico do MERGE/CPTEC); a nota máxima vem com SPI de 1,5. '}A soma é ajustada pela intensidade atual do El Niño e pela confiança do sinal no estado. Abaixo de 20 = sem sinal claro; 20 = sinais iniciais; 40 = moderada; 65 = forte.</div></div>`;
+    <div class="why-f">${m.eff.measured ? (m.eff.rx != null ? `Os pesos vêm das medições das estações do Brasil de 1961 a 2024 (BR-DWGD, 63 anos): nesta época (${SEAS_PT[SEAS_CODES.indexOf(m.eff.season)]}), a relação do El Niño com a chuva daqui é r = ${fmt2s(m.eff.rx)}${m.eff.rp ? '' : Math.abs(m.eff.rx) < 0.25 ? ' (fraca: a chuva fica fora)' : ' (não confirmada por outra fonte: a chuva fica fora)'}; conferência: ${fmt2s(m.eff.rpPower)} no NASA POWER e ${m.eff.rm == null ? '—' : fmt2s(m.eff.rm)} no MERGE. Com a temperatura, r = ${fmt2s(m.eff.rt)} (a temperatura responde ao El Niño de 3 meses antes; acima de 0,25 é significativa). ` : `Os pesos vêm de 45 anos de dados (1981–2025): nesta época (${SEAS_PT[SEAS_CODES.indexOf(m.eff.season)]}), a relação do El Niño com a chuva daqui é r = ${fmt2s(m.eff.rpPower ?? m.eff.rp)} e com a temperatura r = ${fmt2s(m.eff.rt)}. `) : ''}${v.spi == null ? '' : 'A chuva é medida pelo SPI (quão rara ela é para o estado nesta época, pelo histórico do MERGE/CPTEC); a nota máxima vem com SPI de 1,5. '}A soma é ajustada pela intensidade atual do El Niño e pela confiança do sinal no estado. Abaixo de 20 = sem sinal claro; 20 = sinais iniciais; 40 = moderada; 65 = forte.</div></div>`;
 }
 
 function interpret(props, m, windowDays) {
@@ -522,8 +531,10 @@ export async function initBrazil(ctx) {
     $('#brBack').classList.remove('hidden');
     pointsLayer.clearLayers();
     const p = layer.feature.properties;
-    for (const [lon, lat] of p.points)
-      pointsLayer.addLayer(L.circleMarker([lat, lon], { radius: 4, color: '#fff', weight: 1.5, fillColor: '#ff8a1f', fillOpacity: 1 }).bindTooltip('Ponto de medição', { className: 'br-tip' }));
+    // com SAMeT e MERGE a média é de toda a área do estado; os pontos só valem quando o dado vem do NASA POWER (reserva)
+    if (climate.tempSource !== 'samet' || climate.rainSource !== 'merge')
+      for (const [lon, lat] of p.points)
+        pointsLayer.addLayer(L.circleMarker([lat, lon], { radius: 4, color: '#fff', weight: 1.5, fillColor: '#ff8a1f', fillOpacity: 1 }).bindTooltip('Ponto de medição', { className: 'br-tip' }));
     panel(uf);
     if (innerWidth < 1080) $('#brPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -552,7 +563,7 @@ export async function initBrazil(ctx) {
       <div class="state-chart" id="stPrecip"></div>
       <h4 style="margin:10px 0 2px;font-size:13px">Temperatura média diária x normal</h4>
       <div class="state-chart" id="stTemp"></div>
-      <p class="note">${s.n} pontos de medição dentro do estado (marcados no mapa). ${climate.tempSource === 'samet' ? 'Temperatura: SAMeT/CPTEC-INPE (estações, ~5 km), normal 2000–2023.' : 'Temperatura: NASA POWER/MERRA-2, normal 1991–2020.'} ${climate.rainSource === 'merge' ? 'Chuva: MERGE/CPTEC-INPE (satélite corrigido por pluviômetros, ~10 km), normal 1998–2025.' : 'Chuva: NASA POWER/MERRA-2, normal 1991–2020.'}</p>`;
+      <p class="note">${climate.tempSource === 'samet' && climate.rainSource === 'merge' ? 'Média de toda a área do estado: todas as células de ~5 km (temperatura) e de ~10 km (chuva) dentro do contorno do IBGE.' : `${s.n} pontos de medição dentro do estado (marcados no mapa).`} ${climate.tempSource === 'samet' ? 'Temperatura: SAMeT/CPTEC-INPE (estações, ~5 km), normal 2000–2023.' : 'Temperatura: NASA POWER/MERRA-2, normal 1991–2020.'} ${climate.rainSource === 'merge' ? 'Chuva: MERGE/CPTEC-INPE (satélite corrigido por pluviômetros, ~10 km), normal 1998–2025.' : 'Chuva: NASA POWER/MERRA-2, normal 1991–2020.'}</p>`;
     $('#brClose').addEventListener('click', clearSelection);
 
     const dates = climate.dates.slice(m.from, m.to + 1);

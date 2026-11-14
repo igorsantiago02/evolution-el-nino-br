@@ -10,7 +10,7 @@ const sgn = (v, d = 1) => (v == null ? '—' : `${v > 0.049 ? '+' : v < -0.049 ?
 const word = (v) => (v == null ? '' : v >= 0.25 ? 'acima do normal' : v <= -0.25 ? 'abaixo do normal' : 'perto do normal');
 const tone = (v) => (v == null ? '' : v >= 0.25 ? 'warm' : v <= -0.25 ? 'cold' : '');
 // ponto da costa onde fica o rótulo de cada trecho no mapa
-const LABEL_AT = { norte: [2.5, -47.5], cema: [-1.6, -41.5], rn: [-4.4, -35.4], leste: [-11.5, -35.6], sudeste: [-24.3, -43], sul: [-31, -48.5] };
+const LABEL_AT = { norte: [2.5, -47.5], cema: [-1.6, -41.5], rn: [-4.4, -35.4], leste: [-11.5, -35.6], sudeste: [-24.3, -43], sul: [-31.5, -49] };
 const LINE = { now: '#ff8a1f', 2023: '#ff5a7a', 2015: '#3fc38f', 2024: '#b38cff' };
 
 // RGB de cada décimo de grau (mesma paleta do globo)
@@ -20,61 +20,127 @@ const rgbOf = (t) => {
   return RGB.get(t);
 };
 
-/** Desenha a grade lat/lon reprojetada para Mercator (o mapa do Leaflet é Mercator). */
-function overlay(map, grid) {
-  const raw = Uint8Array.from(atob(grid.data), (c) => c.charCodeAt(0));
-  const data = new Int8Array(raw.buffer);
-  const half = Math.abs(grid.dlat) / 2;
-  const north = grid.lat0 + half;
-  const south = grid.lat0 + grid.dlat * (grid.h - 1) - half;
-  const west = grid.lon0 - grid.dlon / 2;
-  const east = grid.lon0 + grid.dlon * (grid.w - 1) + grid.dlon / 2;
-  const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
-  const H = grid.h * 3;
-  const W = grid.w;
+const decode = (b64) => new Int8Array(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer);
+const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+const unmerc = (y) => (Math.atan(Math.exp(y)) * 360) / Math.PI - 90;
+const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+/**
+ * Desenha uma grade lat/lon (anomalia em décimos de °C) sobre o mapa Mercator, com interpolação bilinear (sem serrilhado).
+ * g: { data, nodata, lat0, dlat, lon0, dlon, h, w }. bounds: [[s, w], [n, e]] da área a pintar.
+ * opacity: transparência; feather: largura (graus) da borda que some aos poucos (0 = borda seca).
+ */
+function field(map, g, bounds, { width, opacity, feather = 0, pane }) {
+  const [[S, Wl], [N, E]] = bounds;
+  const yN = merc(N);
+  const yS = merc(S);
+  const W = width;
+  const H = Math.round((W * (yN - yS)) / (((E - Wl) * Math.PI) / 180));
   const cv = document.createElement('canvas');
   cv.width = W;
   cv.height = H;
   const ctx = cv.getContext('2d');
   const img = ctx.createImageData(W, H);
-  const yN = merc(north);
-  const yS = merc(south);
+  const at = (i, j) => (i < 0 || j < 0 || i >= g.h || j >= g.w ? g.nodata : g.data[i * g.w + j]);
   for (let y = 0; y < H; y++) {
-    const my = yN - ((y + 0.5) / H) * (yN - yS);
-    const lat = (Math.atan(Math.exp(my)) * 360) / Math.PI - 90;
-    const r = Math.round((lat - grid.lat0) / grid.dlat);
-    if (r < 0 || r >= grid.h) continue;
+    const lat = unmerc(yN - ((y + 0.5) / H) * (yN - yS));
+    const fi = (lat - g.lat0) / g.dlat;
+    const i0 = Math.floor(fi);
+    const ti = fi - i0;
     for (let x = 0; x < W; x++) {
-      const v = data[r * grid.w + x];
-      if (v === grid.nodata) continue;
-      const [cr, cg, cb] = rgbOf(v);
+      const lon = Wl + ((x + 0.5) / W) * (E - Wl);
+      const fj = (lon - g.lon0) / g.dlon;
+      const j0 = Math.floor(fj);
+      const tj = fj - j0;
+      let sum = 0;
+      let wsum = 0;
+      for (const [di, dj, w] of [[0, 0, (1 - ti) * (1 - tj)], [0, 1, (1 - ti) * tj], [1, 0, ti * (1 - tj)], [1, 1, ti * tj]]) {
+        const v = at(i0 + di, j0 + dj);
+        if (v !== g.nodata && w > 0) {
+          sum += v * w;
+          wsum += w;
+        }
+      }
+      // terra: onde menos da metade do peso vem de células com mar, fica transparente (o mapa base aparece);
+      // assim a linha da costa sai em diagonal suave, e não em degraus do tamanho da célula
+      if (wsum < 0.5) continue;
+      const [cr, cg, cb] = rgbOf(Math.round(sum / wsum));
+      let alpha = opacity;
+      if (feather) alpha *= smooth(Math.min(lat - S, N - lat, lon - Wl, E - lon) / feather);
       const k = (y * W + x) * 4;
       img.data[k] = cr;
       img.data[k + 1] = cg;
       img.data[k + 2] = cb;
-      img.data[k + 3] = 235;
+      img.data[k + 3] = Math.round(255 * alpha);
     }
   }
   ctx.putImageData(img, 0, 0);
-  L.imageOverlay(cv.toDataURL(), [[south, west], [north, east]], { className: 'mar-overlay' }).addTo(map);
+  L.imageOverlay(cv.toDataURL(), bounds, { className: 'mar-overlay', pane, interactive: false }).addTo(map);
 }
 
+// área do mapa: Américas, Atlântico e África; o zoom não sai disso
+const VIEW = [[-62, -125], [48, 52]];
+
+/** Fundo: o mundo todo (quadro global de 1° do globo), mais apagado. */
+async function globalLayer(map) {
+  try {
+    const { dates } = await fetch('/api/sst/frames').then((r) => r.json());
+    const f = await fetch(`/api/sst/frame/${dates.at(-1)}`).then((r) => r.json());
+    const g = { data: decode(f.data), nodata: f.nodata, lat0: f.lat0, dlat: -f.step, lon0: f.lon0, dlon: f.step, h: f.h, w: f.w, date: f.date };
+    field(map, g, VIEW, { width: 900, opacity: 0.5, pane: 'sstGlobal' });
+    return g;
+  } catch {
+    return null; // sem o quadro global, fica só o destaque
+  }
+}
+
+/** Valor (°C) da célula mais próxima; null em terra ou fora da grade. */
+function valueAt(g, lat, lon) {
+  if (!g) return null;
+  const i = Math.round((lat - g.lat0) / g.dlat);
+  const j = Math.round((lon - g.lon0) / g.dlon);
+  if (i < 0 || j < 0 || i >= g.h || j >= g.w) return null;
+  const v = g.data[i * g.w + j];
+  return v === g.nodata ? null : v / 10;
+}
+const coord = (v, pos, neg) => `${num(Math.abs(v))}°${v >= 0 ? pos : neg}`;
+
 function drawMap(data, atl) {
-  const map = L.map('marMap', { zoomSnap: 0.25, minZoom: 2, maxZoom: 8, scrollWheelZoom: false, attributionControl: true });
+  const map = L.map('marMap', { zoomSnap: 0.5, zoomDelta: 0.5, minZoom: 2, maxZoom: 7, scrollWheelZoom: false, boxZoom: false, maxBounds: VIEW, maxBoundsViscosity: 1, worldCopyJump: false, attributionControl: true });
   L.tileLayer(`${ESRI}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, { attribution: 'Mapa base: Esri · Temperatura do mar: NOAA Coral Reef Watch', maxNativeZoom: 16 }).addTo(map);
-  overlay(map, data.map);
+  // camadas: fundo global (apagado) e, por cima, o destaque da costa com borda suave
+  map.createPane('sstGlobal').style.zIndex = 380;
+  map.createPane('sstFocus').style.zIndex = 390;
+  const globalReady = globalLayer(map);
+  const g = data.map;
+  const half = Math.abs(g.dlat) / 2;
+  const focus = [[g.lat0 + g.dlat * (g.h - 1) - half, g.lon0 - g.dlon / 2], [g.lat0 + half, g.lon0 + g.dlon * (g.w - 1) + g.dlon / 2]];
+  const focusGrid = { ...g, data: decode(g.data) };
+  field(map, focusGrid, focus, { width: 1100, opacity: 0.95, feather: 4, pane: 'sstFocus' });
   map.createPane('labels');
   map.getPane('labels').style.zIndex = 450;
   L.tileLayer(`${ESRI}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, { pane: 'labels', opacity: 0.7, maxNativeZoom: 16 }).addTo(map);
-  // regiões do índice do Atlântico (NOAA CPC): norte 5–20°N, 60–30°W; sul 0–20°S, 30°W–10°E
-  const box = (b, name, v) =>
-    L.rectangle(b, { color: '#e8ecf4', weight: 1.2, dashArray: '5 5', fill: false, interactive: innerWidth < 700 })
-      .addTo(map)
-      // no celular as caixas ficam meio fora da tela: o nome aparece só ao tocar
-      .bindTooltip(`${name}${v == null ? '' : ` · ${sgn(v)} °C`}`, { permanent: innerWidth >= 700, direction: 'center', className: 'mar-box-tip' });
-  const last = atl?.months?.at(-1);
-  box([[5, -60], [20, -30]], 'Atlântico Norte', last?.natl);
-  box([[-20, -30], [0, 0]], 'Atlântico Sul', last?.satl);
+  // nomes das regiões do oceano (sem contorno)
+  for (const [name, at] of [['Atlântico Norte', [13, -42]], ['Atlântico Sul', [-12, -20]], ['Atlântico Sudoeste', [-37.5, -46]]])
+    L.marker(at, { icon: L.divIcon({ className: 'mar-ocean', html: `<div>${name}</div>`, iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(map);
+
+  // valor do ponto ao passar o mouse (no celular, ao tocar), como no globo
+  const tip = L.tooltip({ direction: 'top', offset: [0, -10], className: 'mar-hover', opacity: 1 });
+  let globalGrid = null;
+  globalReady.then((gg) => (globalGrid = gg));
+  const show = (e) => {
+    const { lat, lng } = e.latlng;
+    const inFocus = lat >= focus[0][0] && lat <= focus[1][0] && lng >= focus[0][1] && lng <= focus[1][1];
+    const v = (inFocus ? valueAt(focusGrid, lat, lng) : null) ?? valueAt(globalGrid, lat, lng);
+    if (v == null) return map.closeTooltip(tip);
+    tip
+      .setLatLng(e.latlng)
+      .setContent(`<b class="${tone(v)}">${sgn(v)} °C</b> ${word(v)}<br><span>${coord(lat, 'N', 'S')} · ${coord(lng, 'L', 'O')}</span>`);
+    if (!map.hasLayer(tip)) tip.addTo(map);
+  };
+  map.on('mousemove', show);
+  map.on('click', show);
+  map.on('mouseout', () => map.closeTooltip(tip));
   for (const s of data.segments) {
     const at = LABEL_AT[s.id];
     if (!at || s.anom == null) continue;
@@ -85,7 +151,9 @@ function drawMap(data, atl) {
       .on('click', () => document.getElementById(`mar-${s.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   }
   // mostra a costa inteira e as duas regiões do índice do Atlântico
-  map.fitBounds(innerWidth < 700 ? [[6, -56], [-35, -30]] : [[21, -62], [-35, -2]], { padding: [6, 6] });
+  map.fitBounds(innerWidth < 700 ? [[6, -58], [-40, -30]] : [[21, -64], [-40, -2]], { padding: [6, 6] });
+  // não deixa afastar além do ponto em que a área toda aparece
+  map.setMinZoom(Math.max(2, map.getBoundsZoom(VIEW, true)));
   touchFriendlyMap(map);
   new ResizeObserver(() => map.invalidateSize()).observe($('#marMap'));
 }
@@ -110,7 +178,7 @@ function atlPanel(atl) {
     <div class="mar-atl-row"><span>Atlântico Sul</span><b class="${tone(last.satl)}">${sgn(last.satl, 2)} °C</b></div>
     <div class="mar-atl-row big"><span>Diferença norte − sul <small>(média de 3 meses)</small></span><b>${sgn(g, 2)} °C</b></div>
     <p class="mar-read">${read}</p>
-    <p class="note">Anomalias mensais da NOAA (CPC) até ${monthPt(m - 1)}/${y}, nas regiões tracejadas no mapa. O índice de influência dos estados já desconta a parte da chuva explicada por essa diferença.</p>`;
+    <p class="note">Anomalias mensais da NOAA (CPC) até ${monthPt(m - 1)}/${y}, no Atlântico Norte tropical (5–20°N) e no Atlântico Sul tropical (0–20°S), as regiões que a NOAA usa para esse índice. O índice de influência dos estados já desconta a parte da chuva explicada por essa diferença.</p>`;
 }
 
 function card(s) {
@@ -147,6 +215,8 @@ async function init() {
   let atl = null;
   try {
     const res = await fetch('/api/mar', { cache: 'no-cache' });
+    // servidor ainda coletando (logo depois de uma atualização do site): tenta de novo em 2 min, sem precisar recarregar
+    if (res.status === 503) return void setTimeout(init, 120000);
     if (!res.ok) return;
     data = await res.json();
     atl = await fetch('/api/atlantic', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);

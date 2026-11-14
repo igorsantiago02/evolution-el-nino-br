@@ -519,3 +519,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 26px; }
   .mar-map { height: 380px; }
   .mar-grid { grid-template-columns: 1fr; }
 }
+.mar-ocean div { width: max-content; transform: translate(-50%, -50%); font: italic 600 14px/1 var(--font); letter-spacing: 0.04em; color: rgba(232, 236, 244, 0.82); text-shadow: 0 1px 3px #000, 0 0 6px #000; pointer-events: none; }
+.leaflet-tooltip.mar-hover { background: rgba(11, 13, 20, 0.92); color: #e8ecf4; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4); font-size: 13px; padding: 6px 10px; }
+.leaflet-tooltip.mar-hover b { font-size: 15px; }
+.leaflet-tooltip.mar-hover span { color: var(--text-3); font-size: 11.5px; }
+.leaflet-tooltip.mar-hover::before { border-top-color: rgba(11, 13, 20, 0.92); }
+@media (max-width: 700px) { .mar-ocean div { font-size: 11px; } }

@@ -18,7 +18,7 @@ const ALERTS = {
 const SOURCES = {
   cpc: { url: 'https://www.cpc.ncep.noaa.gov/data/indices/', what: 'ONI (desde 1950), índices semanais Niño 1+2/3/3.4/4 e alerta oficial ENSO.' },
   sst: { url: 'https://coralreefwatch.noaa.gov/product/5km/', what: 'Anomalia diária de temperatura do mar, 5 km, global — base do globo e do Niño 3.4 diário.' },
-  brazil: { url: 'https://ftp.cptec.inpe.br/modelos/tempo/', what: 'Temperatura diária por estado do SAMeT/CPTEC-INPE (estações, ~5 km, normal 2000–2023); chuva diária do MERGE/CPTEC-INPE (satélite corrigido por pluviômetros, ~10 km, normal 1998–2025); NASA POWER de reserva; malha estadual do IBGE.' },
+  brazil: { url: 'https://ftp.cptec.inpe.br/modelos/tempo/', what: 'Temperatura diária por estado do SAMeT/CPTEC-INPE (estações, ~5 km, normal 2000–2023); chuva diária do MERGE/CPTEC-INPE (satélite corrigido por pluviômetros, ~10 km, normal 1998–2025); NASA POWER de reserva; relação histórica com o El Niño pelo BR-DWGD (estações do Brasil, 1961–2024, Xavier et al.); malha estadual do IBGE.' },
   gibs: { url: 'https://nasa-gibs.github.io/gibs-api-docs/', what: 'Imagens GOES-East a cada 10 min, VIIRS diário e chuva IMERG.' },
   inmet: { url: 'https://avisos.inmet.gov.br/', what: 'Avisos meteorológicos oficiais ativos (baixa umidade, onda de calor, tempestade, chuvas intensas…).' },
   rios: { url: 'https://www.snirh.gov.br/hidroweb/', what: 'Nível dos principais rios do Norte e do Nordeste (estações telemétricas e convencionais da ANA).' },

@@ -237,7 +237,7 @@ async function jobBrazil(report) {
   };
   // último dia em que a fonte do CPTEC cobre pelo menos 80% dos pontos; exige 90% dos dias até lá e que não esteja parada
   const lastCovered = (daily, name) => {
-    const ok = dates.map((d) => !!daily[d] && Object.keys(daily[d]).length >= points.length * 0.8);
+    const ok = dates.map((d) => !!daily[d] && Object.keys(daily[d]).length >= geo.features.length * 0.8);
     const lastOk = ok.lastIndexOf(true);
     const covered = ok.slice(0, lastOk + 1).filter(Boolean).length;
     if (lastOk < 0 || covered < (lastOk + 1) * 0.9) throw new Error(`${name} cobre só ${covered} de ${lastOk + 1} dias`);
@@ -251,13 +251,13 @@ async function jobBrazil(report) {
   let lastTemp = lastPower;
   try {
     const sclim = await samet.climatology();
-    const daily = await samet.updateDaily(points, dates, report);
+    const daily = await samet.updateDaily(geo.features, dates, report);
     lastTemp = lastCovered(daily, 'SAMeT');
     for (const f of geo.features) {
       const uf = f.properties.uf;
-      const keys = points.filter((p) => p.uf === uf && sclim[p.key]).map((p) => p.key);
-      states[uf].t = dates.map((d) => mean(keys.map((k) => daily[d]?.[k])));
-      states[uf].tn = dates.map((d) => mean(keys.map((k) => br.dailyNormal(sclim[k], d))));
+      if (!sclim[uf]) throw new Error(`SAMeT sem normal para ${uf}`);
+      states[uf].t = dates.map((d) => daily[d]?.[uf] ?? null);
+      states[uf].tn = dates.map((d) => Math.round(br.dailyNormal(sclim[uf], d) * 100) / 100);
     }
     tempSource = 'samet';
   } catch (err) {
@@ -271,13 +271,13 @@ async function jobBrazil(report) {
   let spi = null;
   try {
     const mseed = await merge.seed();
-    const daily = await merge.updateDaily(points, dates, report);
+    const daily = await merge.updateDaily(geo.features, dates, report);
     lastRain = lastCovered(daily, 'MERGE');
     for (const f of geo.features) {
       const uf = f.properties.uf;
-      const keys = points.filter((p) => p.uf === uf && mseed.points[p.key]).map((p) => p.key);
-      states[uf].p = dates.map((d) => mean(keys.map((k) => daily[d]?.[k])));
-      states[uf].pn = dates.map((d) => mean(keys.map((k) => br.dailyNormal(mseed.points[k], d))));
+      if (!mseed.areas[uf]) throw new Error(`MERGE sem normal para ${uf}`);
+      states[uf].p = dates.map((d) => (daily[d]?.[uf] == null ? null : Math.round(daily[d][uf] * 100) / 100));
+      states[uf].pn = dates.map((d) => Math.round(br.dailyNormal(mseed.areas[uf], d) * 100) / 100);
     }
     rainSource = 'merge';
     spi = mseed.spi;
