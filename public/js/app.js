@@ -26,6 +26,54 @@ const SOURCES = {
 };
 const EVERY = { cpc: 'a cada 6 h', sst: 'a cada 3 h', brazil: 'a cada 12 h', gibs: 'a cada 15 min', inmet: 'a cada 30 min', rios: 'a cada 6 h', mar: 'a cada 12 h' };
 
+// ---------- selo "Ao vivo": detalhes ao clicar ----------
+let liveInfo = {};
+function livePopover() {
+  const badge = $('#liveBadge');
+  if (!badge) return;
+  const pop = document.createElement('div');
+  pop.id = 'livePop';
+  pop.className = 'live-pop';
+  pop.hidden = true;
+  document.body.append(pop);
+  const fill = () => {
+    const { last, busy, err, offline, reconnecting, pending } = liveInfo;
+    const lines = [];
+    if (offline) lines.push('<b>Servidor fora do ar no momento.</b> Os dados aparecem de novo quando ele voltar.');
+    else if (reconnecting) lines.push('<b>Reconectando ao servidor…</b>');
+    else if (pending && !last) lines.push('<b>Primeira coleta em andamento.</b>');
+    else lines.push(`<b>Dados atualizados ${relTime(last)}</b>`);
+    if (last) lines.push(`Última coleta: ${new Date(last).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`);
+    if (busy) lines.push('Coletando dados novos agora.');
+    else if (err) lines.push('Uma das fontes falhou na última tentativa; o servidor tenta de novo sozinho.');
+    lines.push('<a href="#fontes">Ver cada fonte e quando foi atualizada ↓</a>');
+    pop.innerHTML = lines.map((l) => `<p>${l}</p>`).join('');
+  };
+  const place = () => {
+    const r = badge.getBoundingClientRect();
+    pop.style.top = `${r.bottom + 8}px`;
+    pop.style.left = `${Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left + r.width / 2 - pop.offsetWidth / 2))}px`;
+  };
+  const close = () => {
+    pop.hidden = true;
+    badge.setAttribute('aria-expanded', 'false');
+  };
+  badge.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!pop.hidden) return close();
+    fill();
+    pop.hidden = false;
+    place();
+    badge.setAttribute('aria-expanded', 'true');
+  });
+  document.addEventListener('click', (e) => !pop.hidden && !pop.contains(e.target) && close());
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && close());
+  addEventListener('scroll', close, { passive: true });
+  addEventListener('resize', close);
+  pop.addEventListener('click', (e) => e.target.closest('a') && close());
+}
+livePopover();
+
 // ---------- aviso de dados novos para quem deixou a aba aberta ----------
 // A página desenha os cartões uma vez; se o servidor coletar dado novo (boletim, semana, dia), avisa para atualizar.
 let dataSignature = null;
@@ -62,7 +110,9 @@ async function refreshStatus() {
     const badge = $('#liveBadge');
     badge.className = `live ${busy ? 'busy' : err ? 'err' : 'ok'}`;
     const last = jobs.map(([, j]) => j.lastSuccess).filter(Boolean).sort().at(-1);
-    $('#liveText').textContent = busy ? 'Atualizando dados…' : `Ao vivo · atualizado ${relTime(last)}`;
+    // na barra fica só "Ao vivo" e a bolinha; o tempo desde a última atualização aparece ao clicar
+    $('#liveText').textContent = 'Ao vivo';
+    liveInfo = { last, busy, err };
     $('#footerUpdated').textContent = last ? `Última coleta: ${new Date(last).toLocaleString('pt-BR')}` : '';
     $('#sources').innerHTML = jobs
       .map(([k, j]) => {
@@ -90,7 +140,8 @@ async function refreshStatus() {
   } catch {
     // a cada publicação o servidor reinicia por alguns segundos: só avisa erro se continuar fora
     statusFailures++;
-    $('#liveText').textContent = statusFailures < 3 ? 'Reconectando…' : 'Servidor indisponível';
+    $('#liveText').textContent = statusFailures < 3 ? 'Ao vivo' : 'Fora do ar';
+    liveInfo = { ...liveInfo, offline: statusFailures >= 3, reconnecting: statusFailures < 3 };
     $('#liveBadge').className = `live ${statusFailures < 3 ? 'busy' : 'err'}`;
     if (statusFailures < 3) setTimeout(refreshStatus, 15000);
   }
@@ -201,7 +252,7 @@ async function main() {
   everyVisible(refreshStatus, 120000); // as coletas rodam de 15 min a 12 h: 2 min basta
 
   const ctx = { onBrazilMetrics };
-  const pendingMsg = () => $('#liveText') && ($('#liveText').textContent = 'Primeira coleta em andamento…');
+  const pendingMsg = () => (liveInfo = { ...liveInfo, pending: true });
   const [oni, weekly, enso, brGeo] = await Promise.all([
     api('/api/oni', { onPending: pendingMsg }),
     api('/api/weekly', { onPending: pendingMsg }),
