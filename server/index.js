@@ -4,8 +4,10 @@ import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { JOBS, runAll, startScheduler, status } from './scheduler.js';
 import { DATA_DIR, FRAMES_DIR, ROOT, ensureDirs, listFrames, log, readJSON } from './util.js';
+import * as feedback from './feedback.js';
 
 const PORT = Number(process.env.PORT) || 5173;
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -92,6 +94,25 @@ const API = {
   '/api/inmet/avisos': (req, res) => sendDataFile(req, res, 'inmet-alerts.json'),
   '/api/rios': (req, res) => sendDataFile(req, res, 'rivers.json'),
   '/api/mar': (req, res) => sendDataFile(req, res, 'coast-sst.json'),
+  // opiniões: GET lista as aprovadas; POST envia uma nova (fica aguardando aprovação)
+  '/api/feedback': async (req, res) => {
+    if (req.method === 'POST') {
+      const [code, body] = await feedback.submit(req);
+      return send(req, res, code, JSON.stringify(body), MIME['.json'], 0);
+    }
+    const body = JSON.stringify({ items: await feedback.list() });
+    const etag = `"${createHash('sha1').update(body).digest('base64url').slice(0, 16)}"`;
+    if (matches(req, etag)) {
+      res.writeHead(304, { 'Cache-Control': 'no-cache', ETag: etag });
+      return res.end();
+    }
+    res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache', ETag: etag });
+    res.end(body);
+  },
+  '/api/feedback/moderar': async (req, res) => {
+    const [code, body] = await feedback.moderate(req);
+    send(req, res, code, JSON.stringify(body), MIME['.json'], 0);
+  },
   '/api/sst/frames': async (req, res) => {
     const dates = await listFrames();
     const index = await readJSON('nino-daily.json', {});

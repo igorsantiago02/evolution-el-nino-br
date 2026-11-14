@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Moderação de opiniões</title>
+  <style>
+    :root { color-scheme: dark; --bg: #0b0d14; --s: #141824; --s2: #1a1f2c; --line: #262c3b; --t: #e8ecf4; --t2: #b6bccb; --t3: #7d8598; --acc: #ff8a1f; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--t); font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    main { max-width: 860px; margin: 0 auto; padding: 24px 16px 60px; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    .sub { color: var(--t3); margin: 0 0 18px; font-size: 13px; }
+    .login { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    input, textarea { background: var(--s2); color: var(--t); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font: inherit; }
+    input { flex: 1; min-width: 200px; }
+    textarea { width: 100%; min-height: 70px; margin-top: 8px; }
+    button { background: var(--s2); color: var(--t); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+    button.pri { background: var(--acc); border-color: var(--acc); color: #1a0d00; }
+    button.del { color: #ff8a8a; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tabs button.on { border-color: var(--acc); color: var(--acc); }
+    .item { background: var(--s); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
+    .meta { display: flex; justify-content: space-between; gap: 10px; color: var(--t3); font-size: 12.5px; }
+    .meta b { color: var(--t); font-size: 14px; }
+    .text { white-space: pre-wrap; margin: 6px 0 10px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .reply { border-left: 3px solid var(--acc); padding-left: 10px; margin: 8px 0; color: var(--t2); white-space: pre-wrap; }
+    .status { font-size: 13px; color: var(--t3); margin: 8px 0; min-height: 20px; }
+    .err { color: #ff8a8a; }
+    [hidden], .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Moderação de opiniões</h1>
+    <p class="sub">Só aparece no site o que você aprovar. A chave é a mesma que você definiu em FEEDBACK_KEY no painel do Render; ela fica só nesta aba do navegador.</p>
+    <form class="login" id="login">
+      <input id="key" type="password" autocomplete="current-password" placeholder="Chave de moderação" required>
+      <button class="pri" type="submit">Entrar</button>
+    </form>
+    <div class="status" id="status"></div>
+    <div class="tabs hidden" id="tabs">
+      <button type="button" data-f="pending" class="on">Aguardando</button>
+      <button type="button" data-f="approved">Publicadas</button>
+    </div>
+    <div id="list"></div>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    let key = sessionStorage.getItem('fbKey') || '';
+    let filter = 'pending';
+    let items = [];
+    const status = (t, err) => { $('#status').textContent = t; $('#status').className = 'status' + (err ? ' err' : ''); };
+    async function call(method, body) {
+      const res = await fetch('/api/feedback/moderar', { method, headers: { 'x-admin-key': key, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Erro ' + res.status);
+      return j;
+    }
+    function draw() {
+      const list = items.filter((it) => it.status === filter);
+      $('#list').innerHTML = list.length ? list.map((it) => `
+        <div class="item" data-id="${it.id}">
+          <div class="meta"><b>${it.name ? esc(it.name) : 'Visitante'}</b><span>${new Date(it.created).toLocaleString('pt-BR')}</span></div>
+          <div class="text">${esc(it.text)}</div>
+          ${it.reply ? `<div class="reply">Sua resposta: ${esc(it.reply)}</div>` : ''}
+          <div class="actions">
+            ${it.status === 'pending' ? '<button class="pri" data-a="approve">Aprovar</button>' : '<button data-a="hide">Tirar do site</button>'}
+            <button data-a="replybox">${it.reply ? 'Editar resposta' : 'Responder'}</button>
+            <button class="del" data-a="delete">Apagar</button>
+          </div>
+          <div class="replybox" hidden><textarea maxlength="1000" placeholder="Resposta que aparece embaixo da mensagem (deixe vazio para tirar a resposta)">${esc(it.reply || '')}</textarea><button data-a="reply">Salvar resposta</button></div>
+        </div>`).join('') : '<p class="sub">Nenhuma mensagem aqui.</p>';
+      $('#tabs').querySelectorAll('button').forEach((b) => (b.textContent = (b.dataset.f === 'pending' ? 'Aguardando' : 'Publicadas') + ` (${items.filter((it) => it.status === b.dataset.f).length})`));
+    }
+    async function refresh() {
+      try {
+        items = (await call('GET')).items;
+        $('#login').hidden = true;
+        $('#tabs').classList.remove('hidden');
+        status('');
+        draw();
+      } catch (e) {
+        status(e.message, true);
+        if (/Chave/.test(e.message)) { sessionStorage.removeItem('fbKey'); $('#login').hidden = false; }
+      }
+    }
+    $('#login').addEventListener('submit', (e) => { e.preventDefault(); key = $('#key').value; sessionStorage.setItem('fbKey', key); refresh(); });
+    $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; filter = b.dataset.f; $('#tabs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+    $('#list').addEventListener('click', async (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const item = b.closest('.item'); const id = item.dataset.id; const a = b.dataset.a;
+      if (a === 'replybox') { item.querySelector('.replybox').hidden = false; return; }
+      if (a === 'delete' && !confirm('Apagar esta mensagem? Não dá para desfazer.')) return;
+      try {
+        await call('POST', a === 'reply' ? { id, action: 'reply', reply: item.querySelector('textarea').value } : { id, action: a });
+        await refresh();
+      } catch (err) { status(err.message, true); }
+    });
+    if (key) refresh();
+  </script>
+</body>
+</html>

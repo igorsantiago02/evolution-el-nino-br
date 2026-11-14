@@ -525,3 +525,27 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 26px; }
 .leaflet-tooltip.mar-hover span { color: var(--text-3); font-size: 11.5px; }
 .leaflet-tooltip.mar-hover::before { border-top-color: rgba(11, 13, 20, 0.92); }
 @media (max-width: 700px) { .mar-ocean div { font-size: 11px; } }
+
+/* ---------- opiniões ---------- */
+.fb-layout { display: grid; grid-template-columns: 1fr 1.3fr; gap: 18px; align-items: start; }
+.fb-form { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 18px 20px; display: grid; gap: 12px; }
+.fb-form label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
+.fb-form label small { color: var(--text-3); font-weight: 400; }
+.fb-form input, .fb-form textarea { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-weight: 400; resize: vertical; }
+.fb-form input:focus, .fb-form textarea:focus { outline: none; border-color: var(--accent, #ff8a1f); }
+.fb-hp { position: absolute !important; left: -9999px !important; width: 1px; height: 1px; opacity: 0; }
+.fb-row { display: flex; justify-content: space-between; align-items: center; color: var(--text-3); font-size: 12.5px; }
+.fb-msg { margin: 0; font-size: 14px; min-height: 1em; color: var(--text-2); }
+.fb-msg.ok { color: #6fd39a; }
+.fb-msg.err { color: #ff8a8a; }
+.fb-list { display: grid; gap: 12px; max-height: 640px; overflow: auto; padding-right: 4px; }
+.fb-item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+.fb-item p { margin: 6px 0 0; white-space: normal; overflow-wrap: anywhere; }
+.fb-meta { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--text-3); }
+.fb-meta b { color: var(--text); font-size: 14px; }
+.fb-reply { margin-top: 10px; border-left: 3px solid var(--accent, #ff8a1f); padding: 4px 0 4px 12px; color: var(--text-2); font-size: 14px; }
+.fb-reply b { color: var(--accent, #ff8a1f); font-size: 13px; }
+.fb-empty { color: var(--text-3); margin: 0; padding: 14px 4px; }
+@media (max-width: 900px) { .fb-layout { grid-template-columns: 1fr; } .fb-list { max-height: none; } }
+.fb-row .btn { background: var(--accent); border-color: var(--accent); color: #1a0d00; }
+.fb-row .btn:disabled { opacity: 0.6; cursor: default; }

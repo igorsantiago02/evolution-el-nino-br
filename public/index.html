@@ -25,6 +25,7 @@
       <a href="#brasil">Estados do BR</a>
       <a href="#mar">Nosso mar</a>
       <a href="#satelite">Satélite</a>
+      <a href="#opiniao">Opiniões</a>
       <a href="#fontes">Fontes</a>
     </nav>
     <button class="live" id="liveBadge" type="button" title="Situação das coletas automáticas">
@@ -300,6 +301,27 @@
     </section>
 
     <!-- ============ FONTES ============ -->
+    <section id="opiniao" class="block">
+      <div class="block-head">
+        <div>
+          <h2>Deixe sua opinião</h2>
+          <p class="sub">Sugestões, dúvidas, o que você está vendo aí no seu estado. As mensagens aparecem aqui depois de aprovadas.</p>
+        </div>
+      </div>
+      <div class="fb-layout">
+        <form class="fb-form" id="fbForm" novalidate>
+          <label><span>Seu nome <small>(opcional)</small></span><input id="fbName" maxlength="40" autocomplete="nickname" placeholder="Ex.: Ana, de Natal/RN"></label>
+          <label>Mensagem<textarea id="fbText" maxlength="500" rows="5" required placeholder="Escreva sua mensagem…"></textarea></label>
+          <!-- campo invisível: pessoas não preenchem, robôs sim -->
+          <input id="fbSite" class="fb-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+          <div class="fb-row"><span id="fbCount">0/500</span><button class="btn" type="submit">Enviar</button></div>
+          <p class="fb-msg" id="fbMsg" role="status"></p>
+          <p class="note">Não coloque telefone, e-mail ou outros dados pessoais. Mensagens com links não são aceitas. Não guardamos seu IP nem pedimos cadastro.</p>
+        </form>
+        <div class="fb-list" id="fbList"><p class="fb-empty">Carregando mensagens…</p></div>
+      </div>
+    </section>
+
     <section id="fontes" class="block">
       <div class="block-head"><div><h2>Fontes de dados e atualização</h2>
         <p class="sub">Tudo é coletado automaticamente pelo servidor. Nenhum número é digitado à mão.</p></div></div>
@@ -340,6 +362,7 @@
   <script type="module" src="/js/menu.js"></script>
   <script type="module" src="/js/rivers.js"></script>
   <script type="module" src="/js/mar.js"></script>
+  <script type="module" src="/js/feedback.js"></script>
   <script type="module" src="/js/outlook.js"></script>
 </body>
 </html>

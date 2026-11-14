@@ -18,6 +18,9 @@ services:
         sync: false
       - key: ANA_SENHA
         sync: false
+      # chave da página de moderação de opiniões (/moderar.html): 12 caracteres ou mais, só no painel do Render
+      - key: FEEDBACK_KEY
+        sync: false
     disk:
       name: dados
       mountPath: /var/data
