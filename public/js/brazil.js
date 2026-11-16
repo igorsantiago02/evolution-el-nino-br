@@ -138,9 +138,22 @@ function effective(props, climate, from, to) {
   const mid = climate.dates[Math.round((from + to) / 2)];
   const season = SEAS_CODES[Number(mid.slice(5, 7)) - 1]; // trimestre do mês central (para os textos)
   // média dos valores diários interpolados ao longo da janela: em 60 ou 90 dias a janela atravessa vários trimestres
+  // Na chuva, cada dia pesa pela chuva normal daquele dia: em 90 dias que começam em agosto (seco, relação fraca), a relação
+  // de outubro e novembro, quando cai quase toda a chuva da janela, é a que vale. Na temperatura, todos os dias pesam igual.
+  const pn = climate.states[props.uf]?.pn ?? [];
   const days = [];
-  for (let i = from; i <= to; i += Math.max(1, Math.round((to - from) / 30))) days.push(seasonAt(est, climate.dates[i]));
-  const avg = days[0].map((v, k) => (v == null ? null : days.reduce((acc, d) => acc + d[k], 0) / days.length));
+  const wRain = [];
+  for (let i = from; i <= to; i += Math.max(1, Math.round((to - from) / 30))) {
+    days.push(seasonAt(est, climate.dates[i]));
+    wRain.push(pn[i] > 0 ? pn[i] : 0);
+  }
+  const sumRain = wRain.reduce((a, b) => a + b, 0);
+  const TEMP_FIELDS = new Set([1, 7]);
+  const avg = days[0].map((v, k) => {
+    if (v == null) return null;
+    if (TEMP_FIELDS.has(k) || !sumRain) return days.reduce((acc, d) => acc + d[k], 0) / days.length;
+    return days.reduce((acc, d, j) => acc + d[k] * wRain[j], 0) / sumRain;
+  });
   const [rpPower, rtPower, , rg = 0, bg = 0, rm = null, rx = null, rtx = null] = avg;
   const rp = rainR(avg);
   // temperatura: BR-DWGD (estações, 1961–2024) quando disponível; senão NASA POWER
@@ -212,8 +225,11 @@ export function computeMetrics(climate, props, windowDays, enso) {
   const wT = tScore == null || !e.tSens ? 0 : e.tSens * (wetSignal ? 0.5 : 0.8);
   if (!wT) tScore = null;
   const combined = wP + wT ? ((pScore ?? 0) * wP + (tScore ?? 0) * wT) / (wP + wT) : 0;
-  // confiança: estados com sinal só na temperatura (ou em estação seca) ficam limitados a ~60
-  const confidence = 0.4 + 0.6 * Math.min(1, (wP + wT) / 1.5);
+  // confiança: com chuva e temperatura juntas, a confiança cheia vem com a soma dos pesos; mas uma relação forte só na chuva
+  // basta (no Sul, em El Niño forte, a primavera fica acima do normal em 5 a 6 de cada 6 casos desde 1961, e lá não faz
+  // sentido exigir calor). Só na temperatura (ou em estação seca) o estado segue limitado a ~60: o aquecimento global
+  // também esquenta, então o calor sozinho é uma prova mais fraca.
+  const confidence = 0.4 + 0.6 * Math.min(1, Math.max((wP + wT) / 1.5, wP / 0.75));
   const ensoFactor = clamp(enso / 1.5, 0, 1);
   const influence = Math.round(100 * combined * ensoFactor * confidence);
   // "padrão oposto" exige a chuva contrariando o El Niño de forma clara (SPI de pelo menos ~0,5 no sentido contrário); só frio não basta
