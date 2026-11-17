@@ -380,8 +380,10 @@ export async function initBrazil(ctx) {
   const styleOf = (f) => {
     const dim = state.region && REGION_KEY[f.properties.region] !== state.region;
     const sel = state.selected === f.properties.uf;
-    // estado em zoom fica mais transparente para mostrar cidades e rios por baixo; com avisos ligados, o fundo apaga um pouco
-    const base = state.alertsOn ? 0.45 : 0.88;
+    // estado em zoom fica mais transparente para mostrar cidades e rios por baixo; com os avisos ligados, o mapa vira
+    // um mapa de alerta: estados num cinza neutro e só as manchas dos avisos coloridas
+    if (state.alertsOn) return { fillColor: '#2a303d', fillOpacity: dim ? 0.3 : 0.9, color: sel ? '#ffffff' : '#0b0d14', weight: sel ? 3 : 1, opacity: 1 };
+    const base = 0.88;
     return { fillColor: colorOf(f.properties), fillOpacity: dim ? 0.18 : sel ? Math.min(0.5, base) : base, color: sel ? '#ffffff' : '#0b0d14', weight: sel ? 3 : 1.2, opacity: 1 };
   };
 
@@ -406,18 +408,75 @@ export async function initBrazil(ctx) {
   }).observe(map.getContainer());
   map.fitBounds(brBounds, { padding: [10, 10] });
 
-  // áreas dos avisos do INMET: só desenho (sem clique), para não atrapalhar a seleção dos estados
+  // Avisos do INMET no estilo de mapa de alerta: manchas cheias por gravidade (amarelo, laranja, vermelho), sem contorno
+  // tracejado, recortadas no contorno do Brasil, com as divisas por cima e um dia de cada vez (hoje, amanhã…), para os
+  // avisos de dias diferentes não se empilharem. Só desenho (sem clique), para não atrapalhar a seleção dos estados.
+  const SEV_ORDER = { 'Perigo Potencial': 1, Perigo: 2, 'Grande Perigo': 3 };
   map.createPane('alerts');
-  map.getPane('alerts').style.zIndex = 640;
+  map.getPane('alerts').style.zIndex = 450; // acima dos estados, abaixo dos nomes
   map.getPane('alerts').style.pointerEvents = 'none';
-  const alertsLayer = L.geoJSON(
-    { type: 'FeatureCollection', features: (alerts || []).filter((a) => a.area).map((a) => ({ type: 'Feature', geometry: a.area, properties: a })) },
-    {
-      pane: 'alerts',
-      interactive: false,
-      style: (f) => ({ color: alertColor(f.properties), weight: 2, dashArray: '6 5', fillColor: alertColor(f.properties), fillOpacity: f.properties.quando === 'hoje' ? 0.3 : 0.12 }),
-    },
-  );
+  // a transparência vai no painel inteiro: manchas da mesma cor se fundem em vez de escurecer onde se sobrepõem
+  map.getPane('alerts').style.opacity = '0.78';
+  map.createPane('alertBorders');
+  map.getPane('alertBorders').style.zIndex = 460;
+  map.getPane('alertBorders').style.pointerEvents = 'none';
+  const alertRenderer = L.svg({ pane: 'alerts', padding: 0.5 });
+  const alertsLayer = L.layerGroup();
+  // contorno dos estados no mesmo desenho dos avisos, invisível: serve de molde para o recorte
+  const maskLayer = L.geoJSON(geo, { renderer: alertRenderer, interactive: false, style: { stroke: false, fill: false } }).addTo(alertsLayer);
+  const bordersLayer = L.geoJSON(geo, { pane: 'alertBorders', interactive: false, style: { color: '#ffffff', opacity: 0.4, weight: 0.8, fill: false } }).addTo(alertsLayer);
+  let alertShapes = null;
+  const todayStr = nowBrasilia().slice(0, 10);
+  const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  const alertDays = [...new Set((alerts || []).flatMap((a) => {
+    const out = [];
+    for (let d = a.inicio.slice(0, 10) > todayStr ? a.inicio.slice(0, 10) : todayStr; d <= a.fim.slice(0, 10) && out.length < 7; d = addDays(d, 1)) out.push(d);
+    return out;
+  }))].sort().slice(0, 4);
+  state.alertDay = alertDays[0] ?? todayStr;
+  const WEEKDAY = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const dayLabel = (d) => (d === todayStr ? 'Hoje' : d === addDays(todayStr, 1) ? 'Amanhã' : `${WEEKDAY[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${dm(d)}`);
+  const alertsOnDay = (d) => (alerts || []).filter((a) => a.area && a.inicio.slice(0, 10) <= d && a.fim.slice(0, 10) >= d);
+  function clipAlerts() {
+    try {
+      const svg = alertRenderer._container;
+      const root = alertRenderer._rootGroup;
+      if (!svg || !root) return;
+      const NS = 'http://www.w3.org/2000/svg';
+      let cp = svg.querySelector('#brAlertClip');
+      if (!cp) {
+        const defs = document.createElementNS(NS, 'defs');
+        cp = document.createElementNS(NS, 'clipPath');
+        cp.id = 'brAlertClip';
+        defs.append(cp);
+        svg.prepend(defs);
+      }
+      const paths = [];
+      maskLayer.eachLayer((l) => {
+        const d = l._path?.getAttribute('d');
+        if (d) {
+          const p = document.createElementNS(NS, 'path');
+          p.setAttribute('d', d);
+          paths.push(p);
+        }
+      });
+      cp.replaceChildren(...paths);
+      root.setAttribute('clip-path', 'url(#brAlertClip)');
+    } catch {
+      // sem recorte, as manchas só passam um pouco da fronteira
+    }
+  }
+  function drawAlerts() {
+    if (alertShapes) alertsLayer.removeLayer(alertShapes);
+    const list = alertsOnDay(state.alertDay).sort((a, b) => (SEV_ORDER[a.severidade] || 0) - (SEV_ORDER[b.severidade] || 0));
+    alertShapes = L.geoJSON(
+      { type: 'FeatureCollection', features: list.map((a) => ({ type: 'Feature', geometry: a.area, properties: a })) },
+      { renderer: alertRenderer, interactive: false, style: (f) => ({ stroke: false, fillColor: alertColor(f.properties), fillOpacity: 1 }) },
+    );
+    alertsLayer.addLayer(alertShapes);
+    requestAnimationFrame(clipAlerts);
+  }
+  map.on('zoomend moveend viewreset resize', () => state.alertsOn && requestAnimationFrame(clipAlerts));
   const toggle = $('#brAlerts');
   if (alerts) {
     const today = alerts.filter((a) => a.quando === 'hoje').length;
@@ -426,15 +485,29 @@ export async function initBrazil(ctx) {
     toggle.innerHTML = alerts.length
       ? `<span class="dot"></span>Avisos<span class="long"> do</span> INMET · ${alerts.length}${today && today < alerts.length ? ` <span class="long" style="color:#b6bccb;font-weight:600">(${today} hoje)</span>` : ''}`
       : '<span class="dot"></span>Sem avisos<span class="long"> do INMET agora</span>';
-    toggle.title = 'Avisos meteorológicos oficiais em vigor: área cheia = hoje, área clara = próximos dias';
+    toggle.title = 'Mapa dos avisos meteorológicos oficiais em vigor, um dia de cada vez';
     toggle.addEventListener('click', () => {
       state.alertsOn = !state.alertsOn;
       toggle.setAttribute('aria-pressed', String(state.alertsOn));
-      if (state.alertsOn) alertsLayer.addTo(map);
-      else map.removeLayer(alertsLayer);
+      if (state.alertsOn) {
+        alertsLayer.addTo(map);
+        drawAlerts();
+      } else map.removeLayer(alertsLayer);
       geoLayer.setStyle(styleOf);
+      legend();
+      labels();
     });
   }
+  // botões de dia (Hoje, Amanhã…) na legenda do mapa de avisos
+  const legendEl = $('#brLegend');
+  L.DomEvent.disableClickPropagation(legendEl);
+  legendEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-day]');
+    if (!b || !state.alertsOn) return;
+    state.alertDay = b.dataset.day;
+    drawAlerts();
+    legend();
+  });
 
   function alertsHtml(uf) {
     if (!alerts) return '';
@@ -460,6 +533,13 @@ export async function initBrazil(ctx) {
 
   function legend() {
     const el = $('#brLegend');
+    if (state.alertsOn) {
+      el.innerHTML = `<div class="title">Avisos do INMET</div>
+        <div class="days">${alertDays.map((d) => `<button type="button" data-day="${d}" class="${d === state.alertDay ? 'on' : ''}">${dayLabel(d)}</button>`).join('')}</div>
+        <div class="sev">${Object.keys(SEV_ORDER).map((s) => `<div class="row"><span class="sw" style="background:${SEVERITY_COLOR[s]}"></span>${s}</div>`).join('')}</div>
+        <div class="src">Fonte: INMET · clique num estado para ver os avisos</div>`;
+      return;
+    }
     const rows =
       state.metric === 'influence'
         ? [...CATS.map((c) => [c.color, c.label]), [OFFSEASON.color, OFFSEASON.label], [OPPOSITE.color, OPPOSITE.label]]
@@ -480,7 +560,7 @@ export async function initBrazil(ctx) {
       labelLayer.addLayer(
         L.marker([lat, lon], {
           interactive: false,
-          icon: L.divIcon({ className: 'uf-label', html: `<div>${p.uf}<small>${valueText(m)}</small></div>`, iconSize: [0, 0] }),
+          icon: L.divIcon({ className: 'uf-label', html: `<div>${p.uf}${state.alertsOn ? '' : `<small>${valueText(m)}</small>`}</div>`, iconSize: [0, 0] }),
         }),
       );
     }

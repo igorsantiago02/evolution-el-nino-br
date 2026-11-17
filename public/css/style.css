@@ -575,3 +575,15 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 26px; }
   }
   .topbar.menu-open .nav a { padding: 12px 12px; font-size: 16px; border-radius: 10px; min-height: 44px; }
 }
+
+/* ---------- mapa de avisos do INMET (botões de dia na legenda) ---------- */
+.br-legend .days { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 8px; }
+.br-legend .days button { background: var(--surface-2, #1a1f2c); color: var(--text-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font: 600 12px/1.3 var(--font); cursor: pointer; }
+.br-legend .days button.on { background: #f2d600; border-color: #f2d600; color: #1a1600; }
+.br-legend .src { margin-top: 6px; font-size: 11px; color: var(--text-3); }
+@media (max-width: 700px) {
+  .br-legend .sev { display: flex; flex-wrap: wrap; gap: 0 10px; }
+  .br-legend .src { display: none; }
+  .br-legend .days { margin: 4px 0 4px; }
+  .br-legend .days button { padding: 2px 8px; font-size: 11px; }
+}
