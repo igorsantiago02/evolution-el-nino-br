@@ -219,7 +219,11 @@ export async function seed() {
  * Mantém data/merge-areas.json com a chuva diária de cada área nas datas pedidas.
  * Só baixa os dias que faltam: na primeira vez são ~125 arquivos de ~0,4 MB; depois, 1 por dia.
  */
+/** Erros da última coleta (dia: mensagem), para aparecer no /api/status. */
+export let lastErrors = [];
+
 export async function updateDaily(features, dates, report) {
+  lastErrors = [];
   // se as áreas mudaram (ex.: estado dividido em norte e sul), o que está guardado não serve mais
   const signature = areasSignature(features);
   const ameta = await readJSON('merge-areas-meta.json', {});
@@ -243,8 +247,10 @@ export async function updateDaily(features, dates, report) {
     try {
       const values = await readDay(date, features);
       if (values) cache[date] = values;
+      else if (date < isoDate(new Date(today.getTime() - 86400e3))) lastErrors.push(`${date}: arquivo não encontrado`);
     } catch (err) {
       log('merge', err.message);
+      lastErrors.push(`${date}: ${err.message}`);
       failed++;
     }
     done++;

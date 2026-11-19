@@ -301,6 +301,9 @@ async function jobBrazil(report) {
     temperatura: tempSource === 'samet' ? 'SAMeT/CPTEC' : 'NASA POWER',
     chuva: rainSource === 'merge' ? 'MERGE/CPTEC' : 'NASA POWER',
     aviso: notes.length ? notes.join(' · ') : null,
+    // dias que falharam na última coleta (só aparecem quando há falha)
+    ...(merge.lastErrors.length ? { falhasChuva: merge.lastErrors.slice(-4) } : {}),
+    ...(samet.lastErrors.length ? { falhasTemperatura: samet.lastErrors.slice(-4) } : {}),
   };
 }
 
