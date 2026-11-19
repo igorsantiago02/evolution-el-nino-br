@@ -210,7 +210,11 @@ async function jobBrazil(report) {
   const okSeries = series.filter((s) => s && !s.error);
   if (okSeries.length < points.length * 0.6) throw new Error(`NASA POWER: só ${okSeries.length}/${points.length} pontos responderam`);
 
-  const dates = okSeries[0].dates;
+  // As datas vão de início a hoje, sem depender de até onde a NASA POWER (só a reserva) respondeu: se ela devolvesse
+  // menos dias, a chuva e a temperatura do CPTEC ficariam presas no último dia dela. Cada ponto é lido pela data.
+  const dates = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) dates.push(d);
+  const posOf = series.map((s) => (s && !s.error ? Object.fromEntries(s.dates.map((d, k) => [d, k])) : null));
   const states = {};
   for (const f of geo.features) {
     const uf = f.properties.uf;
@@ -219,9 +223,10 @@ async function jobBrazil(report) {
       const v = vals.filter((x) => x != null);
       return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100) / 100 : null;
     };
+    const at = (i, key, d) => (posOf[i][d] == null ? null : series[i][key][posOf[i][d]]);
     states[uf] = {
-      p: dates.map((_, k) => mean(idx.map((i) => series[i].p[k]))),
-      t: dates.map((_, k) => mean(idx.map((i) => series[i].t[k]))),
+      p: dates.map((d) => mean(idx.map((i) => at(i, 'p', d)))),
+      t: dates.map((d) => mean(idx.map((i) => at(i, 't', d)))),
       pn: dates.map((d) => mean(idx.map((i) => br.dailyNormal(clim[points[i].key].p, d)))),
       tn: dates.map((d) => mean(idx.map((i) => br.dailyNormal(clim[points[i].key].t, d)))),
       n: idx.length,
