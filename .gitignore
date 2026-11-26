@@ -6,3 +6,7 @@ data/
 divulgacao/
 
 .claude/
+
+# relatórios do Playwright
+test-results/
+playwright-report/

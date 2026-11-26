@@ -1,5 +1,7 @@
 # Evolution El Niño no BR
 
+[![Testes](https://github.com/igorsantiago02/evolution-el-nino-br/actions/workflows/testes.yml/badge.svg)](https://github.com/igorsantiago02/evolution-el-nino-br/actions/workflows/testes.yml) · **[Ver o site](https://evolution-el-nino-br.onrender.com)**
+
 Painel web que acompanha **dia a dia** a evolução do El Niño e mostra **quais estados do Brasil já sentem seus efeitos**.
 
 - 🌍 **Globo 3D** com a anomalia diária da temperatura do mar, linha do tempo (18 meses ou 90 dias), animação e **comparação lado a lado** com os El Niño de 2023–24 e 2015–16.
@@ -19,6 +21,21 @@ npm start
 Abra http://localhost:5173. Na primeira execução o servidor baixa cerca de 140 mapas de temperatura do mar e os dados dos 27 estados (~2 min); o site vai se completando sozinho.
 
 Para só coletar os dados e sair (útil em cron/CI): `npm run update`.
+
+## Testes
+
+Testes ponta a ponta com **Playwright**, em tela de computador e de celular. Rodam no GitHub Actions a cada envio e **todo dia às 9 h** (horário de Brasília), funcionando como monitoramento do site publicado: se algo quebrar ou uma fonte parar de atualizar, o teste falha e o GitHub avisa.
+
+```bash
+npm install
+npm run test:e2e                                      # testa o site publicado
+BASE_URL=http://localhost:5173 npm run test:e2e       # testa um servidor local
+```
+
+- **Site:** a página carrega sem erros de JavaScript nem falhas na API, os 6 indicadores saem do "carregando", o mapa desenha os 27 estados, os avisos do INMET ligam e desligam com a legenda por dia, o Pix abre pelo botão e pelo link `?apoie` e nada ultrapassa a largura da tela do celular.
+- **Dados:** toda coleta teve sucesso recente, a semanal da NOAA tem no máximo 14 dias, a série está em ordem e sem datas repetidas, os valores estão numa faixa física plausível e a temperatura do mar na costa está atualizada.
+
+Os testes não entram no contador de pessoas online e não enviam opiniões.
 
 ## Fontes de dados (todas públicas e gratuitas, sem chave de API)
 

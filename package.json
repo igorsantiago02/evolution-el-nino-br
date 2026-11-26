@@ -9,6 +9,10 @@
   },
   "scripts": {
     "start": "node server/index.js",
-    "update": "node server/index.js --update-once"
+    "update": "node server/index.js --update-once",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
   }
 }

@@ -1,0 +1,77 @@
+// O site como o visitante vê: página carrega sem erros, indicadores preenchidos, mapa, avisos e apoio.
+import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => {
+  // não contar os testes como visitantes no contador "pessoas agora"
+  await page.route('**/api/presenca**', (route) => route.fulfill({ json: { agora: 0 } }));
+});
+
+test('página inicial carrega sem erros de JavaScript nem falhas na API', async ({ page }) => {
+  const errosJs = [];
+  const falhasApi = [];
+  page.on('pageerror', (e) => errosJs.push(e.message));
+  page.on('response', (r) => {
+    if (r.url().includes('/api/') && r.status() >= 400) falhasApi.push(`${r.status()} ${r.url()}`);
+  });
+
+  await page.goto('/');
+  await expect(page).toHaveTitle(/El Niño/);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('El Niño');
+  // os 6 indicadores saem do estado "carregando" e mostram valores em °C
+  await expect(page.locator('#kpis .kpi.skeleton')).toHaveCount(0);
+  await expect(page.locator('#kpis .kpi')).toHaveCount(6);
+  await expect(page.locator('#kpis')).toContainText('°C');
+  // o mapa dos estados é o último bloco a buscar dados; quando ele aparece, as chamadas principais já terminaram
+  await expect(page.locator('#brMap path.leaflet-interactive').first()).toBeAttached();
+
+  expect(errosJs, 'erros de JavaScript na página').toEqual([]);
+  expect(falhasApi, 'chamadas à API que falharam').toEqual([]);
+});
+
+test('mapa dos estados desenha o Brasil e liga os avisos do INMET', async ({ page }) => {
+  await page.goto('/#brasil');
+  const mapa = page.locator('#brMap');
+  await mapa.scrollIntoViewIfNeeded();
+  await expect(mapa.locator('path.leaflet-interactive').first()).toBeVisible();
+  expect(await mapa.locator('path.leaflet-interactive').count()).toBeGreaterThanOrEqual(27);
+
+  const avisos = page.locator('#brAlerts');
+  await expect(avisos).toBeVisible();
+  test.skip(await avisos.isDisabled(), 'sem avisos do INMET em vigor agora');
+
+  await avisos.click();
+  await expect(avisos).toHaveAttribute('aria-pressed', 'true');
+  // a legenda passa a mostrar um botão por dia de aviso, com um deles marcado
+  await expect(page.locator('#brLegend .days button').first()).toBeVisible();
+  await expect(page.locator('#brLegend .days button.on')).toHaveCount(1);
+
+  await avisos.click();
+  await expect(avisos).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('botão Apoie abre o Pix e fecha com Esc', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.apoie-btn').click();
+  const janela = page.getByRole('dialog', { name: 'Ajude a manter o site no ar' });
+  await expect(janela).toBeVisible();
+  await expect(janela.locator('.pix-qr svg')).toBeVisible();
+  await expect(janela).toContainText(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+
+  await page.keyboard.press('Escape');
+  await expect(janela).toBeHidden();
+});
+
+test('link com ?apoie abre o Pix direto (usado no Instagram)', async ({ page }) => {
+  await page.goto('/?apoie');
+  await expect(page.getByRole('dialog', { name: 'Ajude a manter o site no ar' })).toBeVisible();
+});
+
+test('nenhuma parte da página ultrapassa a largura da tela', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#kpis .kpi.skeleton')).toHaveCount(0);
+  const { largura, tela } = await page.evaluate(() => ({
+    largura: document.documentElement.scrollWidth,
+    tela: window.innerWidth,
+  }));
+  expect(largura).toBeLessThanOrEqual(tela);
+});

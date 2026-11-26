@@ -1,0 +1,28 @@
+name: Testes
+
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+    # todo dia às 12:00 UTC (9 h em Brasília): confere se o site e a coleta de dados estão em dia
+    - cron: '0 12 * * *'
+
+jobs:
+  playwright:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Verificar o site publicado
+        run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: relatorio-playwright
+          path: playwright-report/
+          retention-days: 14
