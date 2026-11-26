@@ -78,7 +78,8 @@ const API = {
     if (/^[a-z0-9]{8,32}$/.test(id) && (presence.has(id) || presence.size < PRESENCE_MAX)) presence.set(id, Date.now());
     send(req, res, 200, JSON.stringify({ agora: presenceCount() }), MIME['.json'], 0);
   },
-  '/healthz': (req, res) => send(req, res, 200, JSON.stringify({ ok: true }), MIME['.json'], 0),
+  // commit em produção (o Render preenche RENDER_GIT_COMMIT): o CI espera o deploy novo antes de testar
+  '/healthz': (req, res) => send(req, res, 200, JSON.stringify({ ok: true, commit: process.env.RENDER_GIT_COMMIT || null }), MIME['.json'], 0),
   '/api/status': (req, res) =>
     send(req, res, 200, JSON.stringify({ now: new Date().toISOString(), jobs: status, schedule: Object.fromEntries(Object.entries(JOBS).map(([k, j]) => [k, j.every])) }), MIME['.json'], 0),
   '/api/oni': (req, res) => sendDataFile(req, res, 'oni.json'),

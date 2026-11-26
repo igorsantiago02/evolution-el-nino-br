@@ -18,7 +18,7 @@ test('página inicial carrega sem erros de JavaScript nem falhas na API', async 
   await expect(page).toHaveTitle(/El Niño/);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('El Niño');
   // os 6 indicadores saem do estado "carregando" e mostram valores em °C
-  await expect(page.locator('#kpis .kpi.skeleton')).toHaveCount(0);
+  await expect(page.locator('#kpis .kpi.skeleton')).toHaveCount(0, { timeout: 30_000 });
   await expect(page.locator('#kpis .kpi')).toHaveCount(6);
   await expect(page.locator('#kpis')).toContainText('°C');
   // o mapa dos estados é o último bloco a buscar dados; quando ele aparece, as chamadas principais já terminaram
@@ -68,7 +68,7 @@ test('link com ?apoie abre o Pix direto (usado no Instagram)', async ({ page }) 
 
 test('nenhuma parte da página ultrapassa a largura da tela', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#kpis .kpi.skeleton')).toHaveCount(0);
+  await expect(page.locator('#kpis .kpi.skeleton')).toHaveCount(0, { timeout: 30_000 });
   const { largura, tela } = await page.evaluate(() => ({
     largura: document.documentElement.scrollWidth,
     tela: window.innerWidth,

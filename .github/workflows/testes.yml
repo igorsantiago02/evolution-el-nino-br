@@ -18,6 +18,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - name: Esperar o Render publicar este commit
+        # num envio, o Render reinicia o site ao mesmo tempo; testa só depois que a versão nova estiver no ar
+        if: github.event_name == 'push'
+        run: |
+          for i in $(seq 1 60); do
+            no_ar=$(curl -s https://evolution-el-nino-br.onrender.com/healthz | node -pe "JSON.parse(require('fs').readFileSync(0)).commit" 2>/dev/null || true)
+            if [ "$no_ar" = "$GITHUB_SHA" ]; then echo "versão $no_ar no ar"; sleep 20; exit 0; fi
+            echo "no ar: ${no_ar:-?} · esperando $GITHUB_SHA"; sleep 15
+          done
+          echo "o deploy não terminou em 15 min"; exit 1
       - name: Verificar o site publicado
         run: npx playwright test
       - uses: actions/upload-artifact@v4
