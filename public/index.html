@@ -219,7 +219,10 @@
           <div id="brMap" class="br-map"></div>
           <button class="btn back hidden" id="brBack" type="button">← Brasil inteiro</button>
           <div class="br-legend" id="brLegend"></div>
-          <button class="alerts-toggle hidden" id="brAlerts" type="button" aria-pressed="false"></button>
+          <div class="map-toggles">
+            <button class="alerts-toggle radar-toggle hidden" id="brRadar" type="button" aria-pressed="false"></button>
+            <button class="alerts-toggle hidden" id="brAlerts" type="button" aria-pressed="false"></button>
+          </div>
           <div class="regions" id="brRegions">
             <button type="button" data-r="">Todos</button>
             <button type="button" data-r="N">Norte</button>
@@ -339,6 +342,7 @@
           <li><b>Estados divididos em norte e sul:</b> em estados grandes o El Niño não age igual em todo o território. Medimos a relação ponto a ponto e dividimos os estados em que as duas metades respondem de forma diferente: <b>Pará</b> e <b>Amazonas</b> (corte em 5°S; na chuva de dezembro a fevereiro, r = −0,79 no norte do Pará contra −0,33 no sul, e −0,67 no norte do Amazonas contra −0,30 no sul), <b>Minas Gerais</b> (corte em 18,5°S; só o norte tem relação significativa com a chuva da primavera, r = −0,38) e <b>Mato Grosso do Sul</b> (corte em 21°S; só o sul tende a ter mais chuva de outubro a dezembro, r = +0,39). Cada metade tem seus próprios pontos de medição, normais, SPI e nota. A Bahia também foi testada e ficou inteira, porque norte e sul respondem igual (r = −0,42 e −0,49 na primavera). Os avisos do INMET continuam sendo os do estado inteiro.</li>
           <li><b>Atlântico tropical:</b> a chuva do Nordeste e de parte do Norte depende também do gradiente de temperatura entre o Atlântico tropical norte e o sul (NOAA CPC, média dos 3 últimos meses). Onde e quando essa relação é significativa, a parte da anomalia de chuva que o Atlântico explica (pela regressão histórica) é descontada antes de medir a influência do El Niño, e aparece no quadro “Por que essa nota?”.</li>
           <li><b>Avisos do INMET:</b> avisos meteorológicos oficiais em vigor (de hoje e dos próximos dias), com a área e os municípios de cada um, como publicados em avisos.inmet.gov.br. Eles mostram o tempo de agora; nem todo aviso é causado pelo El Niño (baixa umidade no sertão em setembro–novembro, por exemplo, é da estação seca), mas o El Niño pode deixar esses episódios mais frequentes ou intensos.</li>
+          <li><b>Radar:</b> chuva medida pelos radares meteorológicos brasileiros (Cemaden, DECEA, Censipam, INEA, Defesa Civil SC e outros), na varredura mais recente de cada um, a 3 km de altitude. Os dados são integrados e publicados pelo INPE (Base de Informações Georreferenciadas, licença CC-BY 4.0), com cerca de 30 minutos de atraso. A escala vai de cinza (ecos fracos, sem chuva) a amarelo e vermelho (chuva forte); fora dos círculos tracejados não há radar.</li>
         </ul>
       </details>
     </section>

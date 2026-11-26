@@ -339,7 +339,7 @@ async function loadAlerts() {
 export async function initBrazil(ctx) {
   const { brGeo: geo, climate } = ctx;
   // o mapa abre em Influência + 30 dias (o El Niño age em semanas e meses; 7 dias oscila demais); o cartão do topo usa sempre 30 dias
-  const state = { metric: 'influence', window: 30, region: '', selected: null, metrics: {}, alertsOn: false };
+  const state = { metric: 'influence', window: 30, region: '', selected: null, metrics: {}, alertsOn: false, radarOn: false };
   const SUMMARY_WINDOW = 30;
   const alerts = await loadAlerts();
   SENS = await fetch('/ref/sensibilidade.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -382,7 +382,7 @@ export async function initBrazil(ctx) {
     const sel = state.selected === f.properties.uf;
     // estado em zoom fica mais transparente para mostrar cidades e rios por baixo; com os avisos ligados, o mapa vira
     // um mapa de alerta: estados num cinza neutro e só as manchas dos avisos coloridas
-    if (state.alertsOn) return { fillColor: '#2a303d', fillOpacity: dim ? 0.3 : 0.9, color: sel ? '#ffffff' : '#0b0d14', weight: sel ? 3 : 1, opacity: 1 };
+    if (state.alertsOn || state.radarOn) return { fillColor: '#2a303d', fillOpacity: dim ? 0.3 : 0.9, color: sel ? '#ffffff' : '#0b0d14', weight: sel ? 3 : 1, opacity: 1 };
     const base = 0.88;
     return { fillColor: colorOf(f.properties), fillOpacity: dim ? 0.18 : sel ? Math.min(0.5, base) : base, color: sel ? '#ffffff' : '#0b0d14', weight: sel ? 3 : 1.2, opacity: 1 };
   };
@@ -486,18 +486,87 @@ export async function initBrazil(ctx) {
       ? `<span class="dot"></span>Avisos<span class="long"> do</span> INMET · ${alerts.length}${today && today < alerts.length ? ` <span class="long" style="color:#b6bccb;font-weight:600">(${today} hoje)</span>` : ''}`
       : '<span class="dot"></span>Sem avisos<span class="long"> do INMET agora</span>';
     toggle.title = 'Mapa dos avisos meteorológicos oficiais em vigor, um dia de cada vez';
-    toggle.addEventListener('click', () => {
-      state.alertsOn = !state.alertsOn;
-      toggle.setAttribute('aria-pressed', String(state.alertsOn));
-      if (state.alertsOn) {
-        alertsLayer.addTo(map);
-        drawAlerts();
-      } else map.removeLayer(alertsLayer);
-      geoLayer.setStyle(styleOf);
-      legend();
-      labels();
-    });
+    toggle.addEventListener('click', () => setAlerts(!state.alertsOn));
   }
+  function setAlerts(on) {
+    if (on && state.radarOn) setRadar(false);
+    state.alertsOn = on;
+    toggle.setAttribute('aria-pressed', String(on));
+    if (on) {
+      alertsLayer.addTo(map);
+      drawAlerts();
+    } else map.removeLayer(alertsLayer);
+    geoLayer.setStyle(styleOf);
+    legend();
+    labels();
+  }
+
+  // Radar (INPE/BIG): chuva medida pelos radares meteorológicos na varredura mais recente de cada um. As imagens
+  // vêm prontas do INPE, georreferenciadas pelo retângulo do radar; o círculo tracejado marca o alcance (fora dele
+  // não há radar). Escala de cores conferida contra o dBZ dos arquivos netCDF da mesma varredura.
+  map.createPane('radar');
+  map.getPane('radar').style.zIndex = 440;
+  map.getPane('radar').style.pointerEvents = 'none';
+  const radarLayer = L.layerGroup();
+  const radarToggle = $('#brRadar');
+  let radar = null;
+  let radarTimer = null;
+  const horaBr = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+  async function loadRadar() {
+    try {
+      const r = await fetch('/api/radar', { cache: 'no-cache' });
+      if (!r.ok) return null;
+      const d = await r.json();
+      // varreduras com mais de 90 min saem (o servidor atualiza a cada 10 min, mas pode ter ficado parado)
+      d.radares = (d.radares || []).filter((x) => Date.now() - Date.parse(x.hora) < 90 * 60000);
+      return d;
+    } catch {
+      return null;
+    }
+  }
+  function drawRadar() {
+    radarLayer.clearLayers();
+    for (const r of radar?.radares || []) {
+      const [w, s, e, n] = r.bbox;
+      radarLayer.addLayer(L.imageOverlay(r.png, [[s, w], [n, e]], { pane: 'radar', opacity: 0.9, interactive: false, attribution: 'Radar: INPE/BIG (CC-BY 4.0)' }));
+      radarLayer.addLayer(L.circle([(s + n) / 2, (w + e) / 2], {
+        radius: ((n - s) / 2) * 111320, pane: 'radar', interactive: false, fill: false, color: '#8fd8e6', weight: 1, opacity: 0.55, dashArray: '4 5',
+      }));
+    }
+  }
+  async function setRadar(on) {
+    if (on && state.alertsOn) setAlerts(false);
+    state.radarOn = on;
+    radarToggle.setAttribute('aria-pressed', String(on));
+    clearInterval(radarTimer);
+    if (on) {
+      radarLayer.addTo(map);
+      drawRadar();
+      // enquanto a camada estiver ligada, busca varreduras novas a cada 5 min
+      radarTimer = setInterval(async () => {
+        const d = await loadRadar();
+        if (d && state.radarOn) {
+          radar = d;
+          drawRadar();
+          legend();
+        }
+      }, 5 * 60000);
+    } else map.removeLayer(radarLayer);
+    geoLayer.setStyle(styleOf);
+    legend();
+    labels();
+  }
+  loadRadar().then((d) => {
+    radar = d;
+    if (!d) return; // fonte fora do ar: o botão não aparece
+    radarToggle.classList.remove('hidden');
+    radarToggle.disabled = !d.radares.length;
+    radarToggle.innerHTML = d.radares.length
+      ? '<span class="dot"></span>Radar<span class="long"> · chuva agora</span>'
+      : '<span class="dot"></span>Radar<span class="long"> fora do ar</span>';
+    radarToggle.title = 'Chuva medida pelos radares meteorológicos na varredura mais recente (INPE)';
+    radarToggle.addEventListener('click', () => setRadar(!state.radarOn));
+  });
   // botões de dia (Hoje, Amanhã…) na legenda do mapa de avisos
   const legendEl = $('#brLegend');
   L.DomEvent.disableClickPropagation(legendEl);
@@ -533,6 +602,18 @@ export async function initBrazil(ctx) {
 
   function legend() {
     const el = $('#brLegend');
+    el.classList.toggle('radar', state.radarOn);
+    if (state.radarOn) {
+      const lista = radar?.radares || [];
+      const ultima = lista.map((r) => r.hora).sort().at(-1);
+      el.innerHTML = `<div class="title">Radar · chuva medida agora</div>
+        <div class="scale-bar"></div>
+        <div class="scale-ticks"><span>0</span><span>15</span><span>30</span><span>45</span><span>60 dBZ</span></div>
+        <div class="scale-words"><span>sem chuva</span><span>fraca</span><span>moderada</span><span>forte</span></div>
+        <div class="note">${lista.length} radares · varredura mais recente às <b>${ultima ? horaBr(ultima) : '—'}</b> (o INPE publica com cerca de 30 min de atraso). Fora dos círculos tracejados não há radar.</div>
+        <div class="src">Fonte: Cemaden, DECEA, Censipam, INEA, Defesa Civil SC e outros, via INPE/BIG</div>`;
+      return;
+    }
     if (state.alertsOn) {
       el.innerHTML = `<div class="title">Avisos do INMET</div>
         <div class="days">${alertDays.map((d) => `<button type="button" data-day="${d}" class="${d === state.alertDay ? 'on' : ''}">${dayLabel(d)}</button>`).join('')}</div>
@@ -560,7 +641,7 @@ export async function initBrazil(ctx) {
       labelLayer.addLayer(
         L.marker([lat, lon], {
           interactive: false,
-          icon: L.divIcon({ className: 'uf-label', html: `<div>${p.uf}${state.alertsOn ? '' : `<small>${valueText(m)}</small>`}</div>`, iconSize: [0, 0] }),
+          icon: L.divIcon({ className: 'uf-label', html: `<div>${p.uf}${state.alertsOn || state.radarOn ? '' : `<small>${valueText(m)}</small>`}</div>`, iconSize: [0, 0] }),
         }),
       );
     }

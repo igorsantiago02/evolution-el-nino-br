@@ -10,6 +10,7 @@ import * as samet from './sources/samet.js';
 import * as merge from './sources/merge.js';
 import { fetchCoast } from './sources/coast.js';
 import * as ana from './sources/ana.js';
+import { fetchRadar } from './sources/radar.js';
 import { FRAMES_DIR, ROOT, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
 
 const HOUR = 3600e3;
@@ -357,12 +358,20 @@ async function jobInmet() {
   return { avisos: alerts.length, hoje: alerts.filter((a) => a.quando === 'hoje').length, tipos: [...new Set(alerts.map((a) => a.tipo))] };
 }
 
+async function jobRadar() {
+  const radares = await fetchRadar();
+  await writeJSON('radar.json', { fetched: new Date().toISOString(), radares });
+  const ultima = radares.map((r) => r.hora).sort().at(-1) ?? null;
+  return { radares: radares.length, ultimaVarredura: ultima };
+}
+
 export const JOBS = {
   cpc: { fn: jobCpc, every: 6 * HOUR, label: 'NOAA CPC — ONI, índices semanais e alerta ENSO' },
   sst: { fn: jobSst, every: 3 * HOUR, label: 'NOAA Coral Reef Watch — TSM diária global' },
   brazil: { fn: jobBrazil, every: 12 * HOUR, label: 'SAMeT e MERGE (CPTEC/INPE) + NASA POWER + IBGE — temperatura e chuva por estado' },
   gibs: { fn: jobGibs, every: 0.25 * HOUR, label: 'NASA GIBS — imagens de satélite' },
   inmet: { fn: jobInmet, every: 0.5 * HOUR, label: 'INMET — avisos meteorológicos ativos' },
+  radar: { fn: jobRadar, every: 10 * 60000, label: 'Radares meteorológicos (INPE/BIG) — chuva agora' },
   rios: { fn: jobRivers, every: 6 * HOUR, label: 'ANA — nível dos rios do Norte e do Nordeste' },
   mar: { fn: jobMar, every: 12 * HOUR, label: 'NOAA Coral Reef Watch — temperatura do mar na costa do Brasil' },
 };

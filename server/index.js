@@ -93,6 +93,7 @@ const API = {
   '/api/brazil/climate': (req, res) => sendDataFile(req, res, 'br-climate.json'),
   '/api/gibs': (req, res) => sendDataFile(req, res, 'gibs.json'),
   '/api/inmet/avisos': (req, res) => sendDataFile(req, res, 'inmet-alerts.json'),
+  '/api/radar': (req, res) => sendDataFile(req, res, 'radar.json'),
   '/api/rios': (req, res) => sendDataFile(req, res, 'rivers.json'),
   '/api/mar': (req, res) => sendDataFile(req, res, 'coast-sst.json'),
   // opiniões: GET lista as aprovadas; POST envia uma nova (fica aguardando aprovação)

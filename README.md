@@ -51,6 +51,7 @@ Os testes não entram no contador de pessoas online e não enviam opiniões.
 | Malha dos estados | IBGE API de malhas v3 | — | a cada 30 dias |
 | Imagens de satélite | NASA GIBS (GOES-East ABI, VIIRS NOAA-20, IMERG) | 10 min / diária | a cada 15 min |
 | Avisos meteorológicos | INMET `apiprevmet3.inmet.gov.br/avisos/ativos` | quando emitidos | a cada 30 min |
+| Radares meteorológicos (CAPPI 3 km) | INPE/BIG, catálogo STAC `br-weather-radar-cappi-1` (Cemaden, DECEA, Censipam, INEA, Defesa Civil SC e outros), CC-BY 4.0 | a cada 5–10 min (~30 min de atraso) | a cada 10 min |
 | Mapa base | Esri World Dark Gray | — | carregado pelo navegador |
 
 ## Arquitetura

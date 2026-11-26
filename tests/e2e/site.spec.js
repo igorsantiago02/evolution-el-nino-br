@@ -4,6 +4,11 @@ import { test, expect } from '@playwright/test';
 test.beforeEach(async ({ page }) => {
   // não contar os testes como visitantes no contador "pessoas agora"
   await page.route('**/api/presenca**', (route) => route.fulfill({ json: { agora: 0 } }));
+  // o popup do Pix abre sozinho ao rolar a página e cobriria os botões do mapa; aqui ele conta como "já mostrado"
+  // (os testes do Pix abrem pelo botão e pelo link ?apoie, que funcionam mesmo assim)
+  await page.addInitScript(() => {
+    try { localStorage.setItem('pixShownAt', String(Date.now())); } catch { /* sem armazenamento */ }
+  });
 });
 
 test('página inicial carrega sem erros de JavaScript nem falhas na API', async ({ page }) => {
@@ -47,6 +52,28 @@ test('mapa dos estados desenha o Brasil e liga os avisos do INMET', async ({ pag
 
   await avisos.click();
   await expect(avisos).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('radar liga, mostra as imagens dos radares e desliga os avisos', async ({ page }) => {
+  await page.goto('/#brasil');
+  const radar = page.locator('#brRadar');
+  await expect(radar).toBeVisible({ timeout: 30_000 });
+  test.skip(await radar.isDisabled(), 'nenhum radar com varredura recente agora');
+
+  await radar.click();
+  await expect(radar).toHaveAttribute('aria-pressed', 'true');
+  const imagens = page.locator('#brMap img.leaflet-image-layer');
+  await expect(imagens.first()).toBeVisible();
+  await expect(page.locator('#brLegend')).toContainText('Radar');
+  await expect(page.locator('#brLegend')).toContainText(/varredura mais recente às \d{2}:\d{2}/);
+
+  // radar e avisos não ficam ligados ao mesmo tempo
+  const avisos = page.locator('#brAlerts');
+  if (await avisos.isEnabled()) {
+    await avisos.click();
+    await expect(radar).toHaveAttribute('aria-pressed', 'false');
+    await expect(imagens).toHaveCount(0);
+  }
 });
 
 test('botão Apoie abre o Pix e fecha com Esc', async ({ page }) => {
