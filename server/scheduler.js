@@ -10,8 +10,8 @@ import * as samet from './sources/samet.js';
 import * as merge from './sources/merge.js';
 import { fetchCoast } from './sources/coast.js';
 import * as ana from './sources/ana.js';
-import { fetchRadar } from './sources/radar.js';
-import { FRAMES_DIR, ROOT, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
+import { fetchRadar, guardarImagens } from './sources/radar.js';
+import { DATA_DIR, FRAMES_DIR, ROOT, addDays, isoDate, listFrames, log, pool, readJSON, removeFrame, writeJSON } from './util.js';
 
 const HOUR = 3600e3;
 const SEED_DIR = path.join(ROOT, 'server', 'seed');
@@ -359,7 +359,8 @@ async function jobInmet() {
 }
 
 async function jobRadar() {
-  const radares = await fetchRadar();
+  const anteriores = (await readJSON('radar.json', {})).radares || [];
+  const radares = await guardarImagens(await fetchRadar(), anteriores, path.join(DATA_DIR, 'radar'));
   await writeJSON('radar.json', { fetched: new Date().toISOString(), radares });
   const ultima = radares.map((r) => r.hora).sort().at(-1) ?? null;
   return { radares: radares.length, ultimaVarredura: ultima };

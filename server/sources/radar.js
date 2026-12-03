@@ -2,7 +2,9 @@
 // da Base de Informações Georreferenciadas: https://data.inpe.br/dados/radares-meteorologicos/
 // Licença CC-BY 4.0. Cada varredura traz uma imagem PNG transparente já georreferenciada pelo bbox,
 // que o site sobrepõe ao mapa sem baixar os netCDF (~1 MB cada).
-import { fetchJSON } from '../util.js';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fetchJSON, pool, sleep } from '../util.js';
 
 const STAC = 'https://data.inpe.br/bdc/stac/v1/search';
 const COLECAO = 'br-weather-radar-cappi-1';
@@ -59,4 +61,40 @@ export async function fetchRadar(agora = Date.now()) {
     url = (r.links || []).find((l) => l.rel === 'next' && (!l.method || l.method === 'GET'))?.href;
   }
   return ultimasPorRadar(itens, agora);
+}
+
+/** PNG com novas tentativas: o servidor de imagens do INPE devolve erro 500 em boa parte dos pedidos, ao acaso. */
+async function baixarPng(url, tentativas = 5) {
+  for (let i = 1; ; i++) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (r.ok && buf.subarray(1, 4).toString() === 'PNG') return buf;
+      throw new Error(`HTTP ${r.status} em ${url}`);
+    } catch (err) {
+      if (i >= tentativas) throw err;
+      await sleep(1500 * i);
+    }
+  }
+}
+
+/**
+ * Guarda a imagem de cada radar no nosso disco e aponta o site para ela, porque o navegador não tenta de novo
+ * quando o INPE falha (aparecia o ícone de imagem quebrada). Radar cuja imagem não veio fica com a varredura
+ * anterior, se ainda estiver na validade, ou sai do mapa.
+ */
+export async function guardarImagens(radares, anteriores, dir, agora = Date.now()) {
+  await mkdir(dir, { recursive: true });
+  const antes = new Map(anteriores.filter((r) => r.png?.startsWith('/api/')).map((r) => [r.id, r]));
+  const res = await pool(radares, 4, async (r) => {
+    const velho = antes.get(r.id);
+    if (velho?.hora === r.hora) return velho;
+    try {
+      await writeFile(path.join(dir, `${r.id}.png`), await baixarPng(r.png));
+      return { ...r, png: `/api/radar/img/${r.id}.png?v=${Date.parse(r.hora)}` };
+    } catch {
+      return velho && agora - Date.parse(velho.hora) <= VALIDADE_MIN * 60000 ? velho : null;
+    }
+  });
+  return res.filter((r) => r && !r.error);
 }

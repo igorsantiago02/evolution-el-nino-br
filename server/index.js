@@ -155,6 +155,14 @@ const server = http.createServer(async (req, res) => {
         return send(req, res, 404, JSON.stringify({ error: 'Quadro não disponível' }));
       }
     }
+    const radarImg = pathname.match(/^\/api\/radar\/img\/([a-z0-9_]+)\.png$/);
+    if (radarImg) {
+      try {
+        return send(req, res, 200, await readFile(path.join(DATA_DIR, 'radar', `${radarImg[1]}.png`)), MIME['.png'], 600);
+      } catch {
+        return send(req, res, 404, JSON.stringify({ error: 'Imagem de radar não disponível' }));
+      }
+    }
     if (pathname.startsWith('/api/')) return send(req, res, 404, JSON.stringify({ error: 'Rota inexistente' }));
     return await serveStatic(req, res, pathname);
   } catch (err) {

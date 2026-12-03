@@ -64,6 +64,8 @@ test('radar liga, mostra as imagens dos radares e desliga os avisos', async ({ p
   await expect(radar).toHaveAttribute('aria-pressed', 'true');
   const imagens = page.locator('#brMap img.leaflet-image-layer');
   await expect(imagens.first()).toBeVisible();
+  // nenhuma imagem quebrada (o INPE falha ao acaso; o servidor guarda as imagens para isso não chegar ao site)
+  await expect.poll(() => imagens.evaluateAll((els) => els.filter((i) => !i.complete || !i.naturalWidth).length), { timeout: 15_000 }).toBe(0);
   await expect(page.locator('#brLegend')).toContainText('Radar');
   await expect(page.locator('#brLegend')).toContainText(/varredura mais recente às \d{2}:\d{2}/);
 
